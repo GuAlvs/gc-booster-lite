@@ -150,6 +150,16 @@ body.gcl-hide-complete .LobbyComplete {
   font-weight: 800;
 }
 
+.gcl-level-badge {
+  padding: 0;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.gcl-level-badge:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.gcl-level.gcl-refreshing .gcl-level-badge { animation: gcl-pulse 1s ease-in-out infinite; }
+
 .gcl-level-id {
   display: flex;
   flex-direction: column;
@@ -611,3 +621,18 @@ a.gcl-stat:hover { border-color: rgba(255, 255, 255, 0.16); background: rgba(255
 .gcl-map-row--best { box-shadow: inset 0 0 0 2px var(--gcl-tone); }
 .gcl-map-row--best .gcl-map-pct { font-size: 16px; }
 .gcl-map-row--low { opacity: 0.55; }
+
+/* ---------- KDR médio da sua sala (barra lateral) ---------- */
+.gcl-myroom-avg {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 2px 8px 4px;
+  font: 600 10px/1 "Inter", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.gcl-myroom-avg-label { color: #8b93a7; }
+.gcl-myroom-avg .gcl-kdr-avg { margin-left: 0; }

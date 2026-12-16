@@ -42,7 +42,13 @@
         } } } );
       }
       if ( url.includes( '/api/box/init/' ) ) {
-        return json( { playerInfo: { nick: 'eu', level: 14, rating: 2100 }, lastMatches: [ { id: 9, ratingDiff: -12 } ] } );
+        window.__initCalls = ( window.__initCalls || 0 ) + 1;
+        if ( window.__initCalls === 1 ) {
+          // lastMatches fora de ordem: a mais recente é a de maior id (12)
+          return json( { playerInfo: { nick: 'eu', level: 14, rating: 2100 }, lastMatches: [ { id: 12, ratingDiff: 20 }, { id: 9, ratingDiff: -12 } ] } );
+        }
+        if ( window.__initFail ) { return new Response( '{}', { status: 500 } ); }
+        return json( { playerInfo: { nick: 'eu', level: 13, rating: 2030 }, lastMatches: [ { id: 9, ratingDiff: -12 }, { id: 13, ratingDiff: -70 } ] } );
       }
       if ( url.includes( '/api/lobby/match' ) ) {
         return json( { data: {
@@ -91,6 +97,14 @@
     <div class="CardHeader"><div class="CardHeader__title-row"><h1 class="CardHeader__title">Minha sala</h1></div></div>
     <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-555"><span class="avatar"></span></div></a>
   </div>
+  <aside id="sidebar">
+    <div class="prevetos">Pré Vetos — Anubis</div>
+    <div class="rows">
+      <div class="row"><div id="player-trigger-wrapper-555"><span class="avatar"></span></div><a href="/player/555">GMKY</a><span class="badges__x"></span></div>
+      <div class="row"><div id="player-trigger-wrapper-4001"><span class="avatar"></span></div><a href="/player/4001">amigo1</a></div>
+      <div class="row"><div id="player-trigger-wrapper-4002"><span class="avatar"></span></div><a href="/player/4002">amigo2</a></div>
+    </div>
+  </aside>
   <div class="MyRoomPlayers"><div class="player"><a href="/player/555">eu</a></div></div>
   <ul><li id="challenge_111">Desafio da sala 111</li></ul>
   <div id="noise"></div>
@@ -240,6 +254,27 @@
       await sleep( 800 );
       results.mapRequestsSecondTime = window.__calls.slice( before2 ).map( u => u.replace( location.origin, '' ) );
       results.mapRowsAfterReturn = document.querySelectorAll( '.gcl-map-row' ).length;
+
+      // 12) sua sala: KDR só sobre a foto + KDR médio da sala acima do primeiro jogador
+      results.inlineDuplicates = document.querySelectorAll( '.gcl-kdr-inline' ).length;
+      results.sidebarPlayerBadges = [ ...document.querySelectorAll( '#sidebar .row' ) ]
+        .map( r => r.querySelectorAll( '.gcl-kdr, .gcl-kdr-avg, .gcl-kdr-inline' ).length );
+      const avgLine = document.querySelector( '#sidebar .gcl-myroom-avg' );
+      results.myRoomAvg = avgLine?.textContent ?? null;
+      results.myRoomAvgAboveFirstRow = avgLine?.nextElementSibling === document.querySelector( '#sidebar .row' );
+      results.myRoomAvgLines = document.querySelectorAll( '.gcl-myroom-avg' ).length;
+
+      // 11) card de progresso se atualiza sem recarregar a página
+      results.levelInitUrl = window.__calls.find( u => u.includes( '/api/box/init/' ) )?.replace( /\d{10,}/, '<ts>' );
+      results.levelSessionCache = Object.keys( sessionStorage ).filter( k => k.startsWith( 'gcl-level' ) ).length;
+      document.querySelector( '.gcl-level-badge' ).click();
+      await sleep( 300 );
+      results.levelAfterRefresh = document.querySelector( '.gcl-level' ).innerText.replace( /\s+/g, ' ' ).trim();
+      window.__initFail = true;
+      document.querySelector( '.gcl-level-badge' ).click();
+      await sleep( 300 );
+      results.levelAfterFailedRefresh = document.querySelector( '.gcl-level' ).innerText.replace( /\s+/g, ' ' ).trim();
+      results.levelBarsInPage = document.querySelectorAll( '.gcl-level' ).length;
 
       window.__results = results;
       document.getElementById( 'out' ).textContent = JSON.stringify( results, null, 2 );

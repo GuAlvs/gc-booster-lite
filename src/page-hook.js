@@ -218,7 +218,10 @@
     if ( cfg.kdr ) {
       renderPlayerBadges();
       renderTeamBadges();
-      if ( cfg.roomAvg ) { renderRoomAverages(); }
+      if ( cfg.roomAvg ) {
+        renderRoomAverages();
+        renderMyRoomAverage();
+      }
     }
     if ( cfg.compare ) { renderCompareButtons(); }
     refreshCompareModal();
@@ -274,6 +277,7 @@
       const link = row.querySelector( 'a[href*="/player/"], a[href*="/jogador/"]' );
       const m = link && PLAYER_HREF.exec( link.getAttribute( 'href' ) || '' );
       if ( !m ) { continue; }
+      if ( document.getElementById( WRAPPER_PREFIX + m[1] ) ) { continue; } // KDR já está sobre a foto
       const kdr = kdrById.get( m[1] );
       if ( kdr === undefined ) { continue; }
       const host = row.querySelector( '[class*="badges__"]' ) || row;
@@ -293,9 +297,8 @@
         if ( k !== undefined && k > 0 ) { sum += k; n++; }
       }
       if ( !n ) { continue; }
-      const host = card.querySelector( '.CardHeader__title-row' ) ||
-        card.querySelector( '.CardHeader' ) || card.firstElementChild;
-      if ( !host ) { continue; }
+      const host = card.querySelector( '.CardHeader__title-row' ) || card.querySelector( '.CardHeader' );
+      if ( !host ) { continue; } // sem cabeçalho conhecido: melhor não desenhar do que cair numa linha de jogador
       if ( host.classList.contains( 'CardHeader__title-row' ) && !host.classList.contains( 'gcl-avg-host' ) ) {
         host.classList.add( 'gcl-avg-host' );
       }
@@ -303,8 +306,72 @@
     }
   }
 
+  // KDR médio da SUA sala (barra lateral): uma linha logo acima do primeiro jogador.
+  const OUTSIDE_SIDEBAR = '[id^="roomCardWrapper-"], li[id^="challenge_"], .LobbyChallengeCard__item, .gcl-cmp-overlay';
+
+  function sidebarWrapper( id ) {
+    const list = document.querySelectorAll( `[id="${WRAPPER_PREFIX}${id}"]` );
+    for ( let i = 0; i < list.length; i++ ) {
+      if ( !list[i].closest( OUTSIDE_SIDEBAR ) ) { return list[i]; }
+    }
+    return null;
+  }
+
+  function mySidebarWrappers() {
+    const team = getMyTeam();
+    let found = team ? team.ids.map( sidebarWrapper ).filter( Boolean ) : [];
+    if ( found.length < 2 && cfg.me ) {
+      // Dados da sala ainda não chegaram: usa os avatares vizinhos ao seu na barra lateral.
+      const mine = sidebarWrapper( cfg.me );
+      for ( let node = mine?.parentElement, depth = 0; node && depth < 8; node = node.parentElement, depth++ ) {
+        const inside = [ ...node.querySelectorAll( `[id^="${WRAPPER_PREFIX}"]` ) ].filter( w => !w.closest( OUTSIDE_SIDEBAR ) );
+        if ( inside.length >= 2 ) { found = inside; break; }
+      }
+    }
+    return found;
+  }
+
+  function renderMyRoomAverage() {
+    const wrappers = mySidebarWrappers();
+    let sum = 0;
+    let n = 0;
+    for ( const w of wrappers ) {
+      const k = kdrById.get( w.id.slice( WRAPPER_PREFIX.length ) );
+      if ( k !== undefined && k > 0 ) { sum += k; n++; }
+    }
+    const existing = document.querySelector( '.gcl-myroom-avg' );
+    if ( wrappers.length < 2 || !n ) {
+      if ( existing ) { existing.remove(); }
+      return;
+    }
+    // Linha do primeiro jogador = filho do ancestral comum que contém o primeiro avatar.
+    let common = wrappers[0].parentElement;
+    while ( common && !wrappers.every( w => common.contains( w ) ) ) { common = common.parentElement; }
+    if ( !common ) { return; }
+    let firstRow = wrappers[0];
+    while ( firstRow.parentElement !== common ) { firstRow = firstRow.parentElement; }
+    for ( const w of wrappers ) {
+      let row = w;
+      while ( row.parentElement !== common ) { row = row.parentElement; }
+      if ( row.compareDocumentPosition( firstRow ) & Node.DOCUMENT_POSITION_FOLLOWING ) { firstRow = row; }
+    }
+
+    let line = existing;
+    if ( !line || line.nextElementSibling !== firstRow ) {
+      if ( line ) { line.remove(); }
+      line = document.createElement( 'div' );
+      line.className = 'gcl-ui gcl-myroom-avg';
+      const label = document.createElement( 'span' );
+      label.className = 'gcl-myroom-avg-label';
+      label.textContent = 'KDR médio da sala';
+      line.appendChild( label );
+      firstRow.before( line );
+    }
+    upsertBadge( line, 'gcl-kdr-avg', sum / n, 'KDR médio da sala' );
+  }
+
   function clearBadges() {
-    document.querySelectorAll( '.gcl-kdr, .gcl-kdr-avg, .gcl-kdr-inline' ).forEach( el => el.remove() );
+    document.querySelectorAll( '.gcl-kdr, .gcl-kdr-avg, .gcl-kdr-inline, .gcl-myroom-avg' ).forEach( el => el.remove() );
     document.querySelectorAll( '.gcl-kdr-host, .gcl-avg-host' )
       .forEach( el => el.classList.remove( 'gcl-kdr-host', 'gcl-avg-host' ) );
   }
@@ -340,7 +407,7 @@
     if ( !document.body ) { return; }
     if ( !cfg.kdr ) { clearBadges(); }
     if ( cfg.kdr && !cfg.roomAvg ) {
-      document.querySelectorAll( '.gcl-kdr-avg' ).forEach( el => el.remove() );
+      document.querySelectorAll( '.gcl-kdr-avg, .gcl-myroom-avg' ).forEach( el => el.remove() );
     }
     if ( !cfg.compare ) {
       removeCompareButtons();

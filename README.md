@@ -7,10 +7,10 @@ Recursos:
 - **Auto Ready**: aceita a partida sozinho, com atraso opcional de 0 a 10 s e botão de cancelar.
 - **Som de partida encontrada**: um bipe gerado no próprio navegador (WebAudio). Nada de baixar MP3 de site externo.
 - **KDR dos jogadores** sobre o avatar na lobby, com cor por faixa (vermelho < 0.8 ≤ amarelo < 1.0 ≤ verde-claro < 1.2 ≤ verde).
-- **KDR médio de cada sala** no cabeçalho do card.
+- **KDR médio de cada sala** no cabeçalho do card, e da sua própria sala numa linha acima do primeiro jogador na barra lateral.
 - **Comparação de times**: quando você é dono de uma sala, os cards das outras salas, a lista de desafios recebidos e o card de desafio ganham um botão **Comparar**. Ele abre um modal com o seu time e o adversário lado a lado: KDR médio, level médio, melhor KDR, a lista de jogadores com level e KDR, e quem leva vantagem. Usa só os dados que a GC já manda para a página, sem nenhuma requisição extra, e se atualiza ao vivo.
 - **Win % por mapa na tela de vetos**: cada card de mapa mostra a % de vitória do seu time e do adversário naquele mapa (vitórias ÷ partidas somando os jogadores do time). O mapa mais forte de cada time ganha contorno e etiqueta ("Seu melhor mapa" / "Melhor do adversário"). Mapas com poucas partidas aparecem esmaecidos com "~" e não entram no destaque. Passe o mouse na linha para ver o detalhe por jogador. São 1 requisição para os times e 1 por jogador (no máximo 3 ao mesmo tempo), com cache de 12 h.
-- **Card de progresso de level** (canto inferior esquerdo): anel de progresso na cor do seu level, rating, pontos para subir e para cair, KDR e o resultado da última partida. Recolhe para uma pílula compacta.
+- **Card de progresso de level** (canto inferior esquerdo): anel de progresso na cor do seu level, rating, pontos para subir e para cair, KDR e o resultado da última partida. Recolhe para uma pílula compacta. Atualiza sozinho a cada 1 min com a aba visível e quando você volta para a aba; clique no número do level para atualizar na hora.
 - **Mostrar o IP do servidor** automaticamente (só CSS).
 - **Ocultar pedidos de complete**: esconde o aviso de complete e corta o som dele. É só visual, do seu lado: a GC continua podendo te mandar complete.
 
@@ -50,7 +50,7 @@ O código analisado é o da v2.99.8. Na página da lobby, que muda o tempo todo 
 - **Ganchos de rede baratos**: `fetch`, XHR e WebSocket só fazem uma comparação de string. A resposta só é clonada para `/lobbyBeta/listRooms`.
 - **Decoder Protobuf sem cópia** (`subarray`, varint em `Number`, sem `BigInt`), com saída imediata quando o frame não é de sala.
 - **Aba em segundo plano não renderiza** badges. O auto ready continua funcionando, porque roda direto no callback do observer, que não sofre o atraso de timers em aba oculta.
-- **Barra de level com cache** de 90 s no `sessionStorage`: são só 2 requisições por carregamento de página.
+- **Card de level sem cache**: 2 requisições por atualização (a cada 1 min só com a aba visível).
 
 Teste de carga na lobby simulada (`tests/mock-lobby.html`), com 80 salas, 400 jogadores e 10 000 mutações em cerca de 3 s: **nenhuma tarefa longa (> 50 ms)** e atraso máximo de 14 ms no event loop.
 

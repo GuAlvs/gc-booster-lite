@@ -35,7 +35,8 @@
   const NOT_READY_TEXT = /\b(?:not|un)\s*ready\b|cancel/i;
   const READY_COOLDOWN_MS = 6000;
   const READY_CHECK_GAP_MS = 100;
-  const LEVEL_CACHE_TTL_MS = 90 * 1000;
+  const LEVEL_REFRESH_MS = 60 * 1000; // atualização automática com a aba visível
+  const LEVEL_MIN_GAP_MS = 20 * 1000; // intervalo mínimo entre duas buscas
 
   let settings = { ...DEFAULTS };
   let myPlayerId = null; // lido das tags <script> da GC quando o DOM fica pronto
@@ -212,6 +213,7 @@
     const res = await fetch( url, {
       credentials: 'include',
       headers: { Accept: 'application/json' },
+      cache: 'no-store',
       signal: AbortSignal.timeout( 8000 )
     } );
     if ( !res.ok ) { throw new Error( `HTTP ${res.status}` ); }
@@ -219,17 +221,14 @@
   }
 
   async function loadLevelData( playerId ) {
-    const cacheKey = `gcl-level-${playerId}`;
-    try {
-      const cached = JSON.parse( sessionStorage.getItem( cacheKey ) || 'null' );
-      if ( cached && Date.now() - cached.at < LEVEL_CACHE_TTL_MS ) { return cached.data; }
-    } catch ( _e ) { /* cache inválido */ }
-
+    // Sem cache: cada busca pede dado novo (parâmetro único evita qualquer cache no caminho).
     const base = `${location.origin}`;
+    const bust = `_=${Date.now()}`;
     const [ init, card ] = await Promise.allSettled( [
-      fetchJson( `${base}/api/box/init/${encodeURIComponent( playerId )}` ),
-      fetchJson( `${base}/api/player-card/${encodeURIComponent( playerId )}` )
+      fetchJson( `${base}/api/box/init/${encodeURIComponent( playerId )}?${bust}` ),
+      fetchJson( `${base}/api/player-card/${encodeURIComponent( playerId )}?${bust}` )
     ] );
+    if ( init.status === 'rejected' && card.status === 'rejected' ) { throw init.reason; }
     const info = init.status === 'fulfilled' ? init.value?.playerInfo : null;
     const matches = init.status === 'fulfilled' ? init.value?.lastMatches : null;
     const cardData = card.status === 'fulfilled' ? card.value : null;
@@ -238,7 +237,7 @@
     const rawKdr = kdrStat?.value ?? cardData?.kdr;
     const kdr = rawKdr === null || rawKdr === undefined || rawKdr === '' ?
       NaN : Number( String( rawKdr ).replace( ',', '.' ) );
-    const last = Array.isArray( matches ) && matches.length ? matches[matches.length - 1] : null;
+    const last = pickLastMatch( matches );
 
     const data = {
       nick: info?.nick ?? null,
@@ -248,10 +247,15 @@
       lastDiff: last && Number.isFinite( Number( last.ratingDiff ) ) ? Number( last.ratingDiff ) : null,
       lastId: last?.id ?? null
     };
-    if ( init.status === 'fulfilled' || card.status === 'fulfilled' ) {
-      try { sessionStorage.setItem( cacheKey, JSON.stringify( { at: Date.now(), data } ) ); } catch ( _e ) { /* cheio */ }
-    }
     return data;
+  }
+
+  // A ordem de lastMatches não é garantida: a mais recente é a de maior id.
+  function pickLastMatch( matches ) {
+    if ( !Array.isArray( matches ) || !matches.length ) { return null; }
+    const numeric = matches.every( m => Number.isFinite( Number( m?.id ) ) );
+    if ( !numeric ) { return matches[matches.length - 1]; }
+    return matches.reduce( ( a, b ) => ( Number( b.id ) > Number( a.id ) ? b : a ) );
   }
 
   function levelProgress( level, rating ) {
@@ -283,6 +287,8 @@
 
   function removeLevelBar() {
     if ( levelBarEl ) { levelBarEl.remove(); levelBarEl = null; }
+    levelUi = null;
+    clearTimeout( levelTimer );
   }
 
   function statTile( label, value, tone, href ) {
@@ -302,9 +308,14 @@
     toggle.title = collapsed ? 'Expandir' : 'Recolher';
   }
 
-  async function renderLevelBar() {
+  let levelUi = null; // { bar, badge, nick, sub, body, playerId }
+  let levelLoading = false;
+  let levelLastFetch = 0;
+  let levelTimer = 0;
+
+  function renderLevelBar() {
     if ( !settings.levelBar || levelBarEl || !document.body ) { return; }
-    const playerId = getPlayerId();
+    const playerId = myPlayerId || getPlayerId();
     if ( !playerId ) { return; }
 
     const bar = el( 'section', 'gcl-ui gcl-level gcl-loading' );
@@ -314,7 +325,10 @@
     // Cabeçalho: badge do level, nome/rating e o botão de recolher, lado a lado.
     // O botão fica no fluxo do cabeçalho, nunca por cima das informações.
     const header = el( 'div', 'gcl-level-header' );
-    const badge = el( 'div', 'gcl-level-badge', '–' );
+    const badge = el( 'button', 'gcl-level-badge', '–' );
+    badge.type = 'button';
+    badge.title = 'Atualizar agora';
+    badge.setAttribute( 'aria-label', 'Atualizar progresso' );
     const identity = el( 'div', 'gcl-level-id' );
     const nick = el( 'span', 'gcl-level-nick', 'Carregando…' );
     const sub = el( 'span', 'gcl-level-sub', '' );
@@ -336,16 +350,51 @@
     chrome.storage.local.get( { levelBarCollapsed: false }, r => {
       if ( r.levelBarCollapsed ) { setCollapsed( bar, toggle, true ); }
     } );
+    badge.addEventListener( 'click', () => refreshLevelBar( true ) );
 
-    let data;
+    levelUi = { bar, badge, nick, sub, body, playerId };
+    refreshLevelBar( true );
+    scheduleLevelRefresh();
+  }
+
+  // Voltou para a aba (ex.: depois de jogar): atualiza, respeitando o intervalo mínimo.
+  document.addEventListener( 'visibilitychange', () => {
+    if ( !document.hidden ) { refreshLevelBar( false ); }
+  } );
+
+  function scheduleLevelRefresh() {
+    clearTimeout( levelTimer );
+    levelTimer = setTimeout( () => {
+      if ( !document.hidden ) { refreshLevelBar( false ); }
+      if ( levelUi ) { scheduleLevelRefresh(); }
+    }, LEVEL_REFRESH_MS );
+  }
+
+  async function refreshLevelBar( force ) {
+    const ui = levelUi;
+    if ( !ui || levelLoading ) { return; }
+    if ( !force && Date.now() - levelLastFetch < LEVEL_MIN_GAP_MS ) { return; }
+    levelLoading = true;
+    levelLastFetch = Date.now();
+    ui.bar.classList.add( 'gcl-refreshing' );
+    let data = null;
     try {
-      data = await loadLevelData( playerId );
+      data = await loadLevelData( ui.playerId );
     } catch ( _e ) {
       data = null;
+    } finally {
+      levelLoading = false;
     }
-    if ( levelBarEl !== bar ) { return; } // desativado enquanto carregava
-    bar.classList.remove( 'gcl-loading' );
+    if ( levelUi !== ui ) { return; } // desativado enquanto carregava
+    ui.bar.classList.remove( 'gcl-refreshing', 'gcl-loading' );
+    // Falha numa atualização não apaga o que já estava na tela.
+    const usable = data && levelProgress( data.level, data.rating );
+    if ( !usable && ui.bar.dataset.filled ) { return; }
+    fillLevelBar( ui, data );
+  }
 
+  function fillLevelBar( ui, data ) {
+    const { bar, badge, nick, sub, body } = ui;
     const prog = data ? levelProgress( data.level, data.rating ) : null;
     if ( !prog ) {
       nick.textContent = 'Progresso indisponível';
@@ -353,6 +402,8 @@
       bar.classList.add( 'gcl-empty' );
       return;
     }
+    bar.classList.remove( 'gcl-empty' );
+    bar.dataset.filled = '1';
 
     const pct = prog.pct;
     const color = LEVEL_COLORS[Math.min( 21, Math.max( 0, data.level ) )];
@@ -364,6 +415,7 @@
     sub.textContent = '';
     sub.append( el( 'span', 'gcl-level-rating', `${data.rating}` ), el( 'span', 'gcl-level-dot', '·' ),
       el( 'span', 'gcl-level-pct', `${Math.round( pct )}%` ) );
+    bar.title = `Atualizado às ${new Date().toLocaleTimeString( 'pt-BR', { hour: '2-digit', minute: '2-digit' } )}`;
 
     const progress = el( 'div', 'gcl-level-progress' );
     const labels = el( 'div', 'gcl-level-labels' );
@@ -391,7 +443,7 @@
         data.lastDiff < 0 ? 'down' : 'up',
         data.lastId ? `${location.origin}/lobby/partida/${encodeURIComponent( data.lastId )}` : null ) );
     }
-    body.append( progress, stats );
+    body.replaceChildren( progress, stats );
   }
 
   // ------------------------------------------------------------------ win % por mapa (tela de vetos)
