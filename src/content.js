@@ -22,7 +22,8 @@
     levelBar: true,
     autoShowIp: false,
   hideComplete: false,
-  teamCompare: true
+  teamCompare: true,
+  mapStats: true
   };
 
   // Faixas de rating por level (1..21), mesmas usadas pela GC.
@@ -393,6 +394,278 @@
     body.append( progress, stats );
   }
 
+  // ------------------------------------------------------------------ win % por mapa (tela de vetos)
+  //
+  // Quando os cards de mapa aparecem: 1 requisição para saber os times (/api/lobby/match) e
+  // o histórico por mapa de cada jogador (/api/box/history/{id}/maps), no máximo 3 por vez
+  // e com cache de 12 h por jogador. A % do time = vitórias ÷ partidas somando os jogadores,
+  // então quem jogou mais o mapa pesa mais. Mapas com pouca amostra ficam esmaecidos e não
+  // concorrem ao destaque.
+
+  const MAP_CARD_CLASS = 'WasdMapCard';
+  const MAP_MIN_TEAM_MATCHES = 8;
+  const MAP_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+  const MAP_CHECK_GAP_MS = 400;
+  const MAP_FETCH_CONCURRENCY = 3;
+
+  const mapCards = document.getElementsByClassName( MAP_CARD_CLASS ); // coleção viva
+  let mapState = null; // { status, key, teams, mineSide, best }
+  let mapLoadSeq = 0;
+  let mapCardsWerePresent = false;
+  let lastMapCheck = 0;
+  let mapTrailTimer = 0;
+
+  function normMap( name ) {
+    return String( name || '' ).trim().toLowerCase().replace( /^de_/, '' ).replace( /\s+/g, '_' );
+  }
+
+  function mapTitleOf( card ) {
+    const t = card.querySelector( '.WasdMapCard__mapTitle' );
+    return t ? t.textContent : '';
+  }
+
+  async function mapLimit( items, limit, fn ) {
+    const out = new Array( items.length );
+    let next = 0;
+    const worker = async () => {
+      while ( next < items.length ) {
+        const i = next++;
+        out[i] = await fn( items[i] );
+      }
+    };
+    await Promise.all( Array.from( { length: Math.min( limit, items.length ) }, worker ) );
+    return out;
+  }
+
+  // Retorna { mapa: [vitórias, partidas] } ou null se a GC recusar.
+  async function loadPlayerMaps( id ) {
+    const key = `gcl-maps-${id}`;
+    try {
+      const cached = JSON.parse( localStorage.getItem( key ) || 'null' );
+      if ( cached && Date.now() - cached.at < MAP_CACHE_TTL_MS ) { return cached.maps; }
+    } catch ( _e ) { /* cache inválido */ }
+    let list;
+    try {
+      list = await fetchJson( `${location.origin}/api/box/history/${encodeURIComponent( id )}/maps` );
+    } catch ( _e ) {
+      return null;
+    }
+    const maps = {};
+    if ( Array.isArray( list ) ) {
+      for ( const m of list ) {
+        const name = normMap( m?.map );
+        if ( !name ) { continue; }
+        const entry = maps[name] || ( maps[name] = [ 0, 0 ] );
+        entry[1]++;
+        if ( m.win ) { entry[0]++; }
+      }
+    }
+    try { localStorage.setItem( key, JSON.stringify( { at: Date.now(), maps } ) ); } catch ( _e ) { /* cheio */ }
+    return maps;
+  }
+
+  function teamPlayers( team ) {
+    const players = Array.isArray( team?.players ) ? team.players : [];
+    return players
+      .map( p => ( { id: String( p?.id ?? p?.idplayer ?? '' ), nick: p?.nick || p?.player?.nick || '' } ) )
+      .filter( p => p.id );
+  }
+
+  function aggregateTeam( players, histories ) {
+    const maps = {};
+    players.forEach( ( p, i ) => {
+      const h = histories[i];
+      if ( !h ) { return; }
+      for ( const name in h ) {
+        const [ w, t ] = h[name];
+        const agg = maps[name] || ( maps[name] = { wins: 0, total: 0, players: [] } );
+        agg.wins += w;
+        agg.total += t;
+        agg.players.push( { nick: p.nick || `#${p.id}`, wins: w, total: t } );
+      }
+    } );
+    return maps;
+  }
+
+  function showMapNotice( text ) {
+    const toast = el( 'div', 'gcl-ui gcl-toast', text );
+    document.body.appendChild( toast );
+    setTimeout( () => toast.remove(), 6000 );
+  }
+
+  async function loadMapStats() {
+    const seq = ++mapLoadSeq;
+    const previous = mapState;
+    mapState = { status: 'loading' };
+    let match;
+    try {
+      match = await fetchJson( `${location.origin}/api/lobby/match` );
+    } catch ( _e ) {
+      match = null;
+    }
+    if ( seq !== mapLoadSeq ) { return; }
+    const a = teamPlayers( match?.data?.teamA );
+    const b = teamPlayers( match?.data?.teamB );
+    if ( !a.length || !b.length ) {
+      mapState = { status: 'error' };
+      return;
+    }
+    const key = [ ...a, ...b ].map( p => p.id ).join( ',' );
+    if ( previous?.status === 'ready' && previous.key === key ) {
+      mapState = previous;
+      renderMapStats();
+      return;
+    }
+
+    const all = [ ...a, ...b ];
+    const histories = await mapLimit( all, MAP_FETCH_CONCURRENCY, p => loadPlayerMaps( p.id ) );
+    if ( seq !== mapLoadSeq ) { return; }
+    if ( histories.every( h => h === null ) ) {
+      mapState = { status: 'error', key };
+      showMapNotice( 'Win % por mapa indisponível: a GC não liberou o histórico dos jogadores.' );
+      return;
+    }
+
+    const me = myPlayerId ? String( myPlayerId ) : null;
+    const mineSide = me && a.some( p => p.id === me ) ? 'A' : me && b.some( p => p.id === me ) ? 'B' : null;
+    mapState = {
+      status: 'ready',
+      key,
+      mineSide,
+      teams: {
+        A: { maps: aggregateTeam( a, histories.slice( 0, a.length ) ), missing: histories.slice( 0, a.length ).filter( h => !h ).length },
+        B: { maps: aggregateTeam( b, histories.slice( a.length ) ), missing: histories.slice( a.length ).filter( h => !h ).length }
+      }
+    };
+    renderMapStats();
+  }
+
+  function teamRate( side, map ) {
+    const agg = mapState.teams[side].maps[map];
+    if ( !agg || !agg.total ) { return { pct: null, total: 0, agg: null }; }
+    return { pct: ( agg.wins / agg.total ) * 100, total: agg.total, agg };
+  }
+
+  function bestMapFor( side, visible ) {
+    let best = null;
+    for ( const map of visible ) {
+      const r = teamRate( side, map );
+      if ( r.pct === null || r.total < MAP_MIN_TEAM_MATCHES ) { continue; }
+      if ( !best || r.pct > best.pct || ( r.pct === best.pct && r.total > best.total ) ) {
+        best = { map, pct: r.pct, total: r.total };
+      }
+    }
+    return best;
+  }
+
+  function sideLabel( side ) {
+    if ( !mapState.mineSide ) { return side === 'A' ? 'Time A' : 'Time B'; }
+    return side === mapState.mineSide ? 'Seu time' : 'Adversário';
+  }
+
+  function sideTone( side ) {
+    if ( !mapState.mineSide ) { return side === 'A' ? 'mine' : 'opp'; }
+    return side === mapState.mineSide ? 'mine' : 'opp';
+  }
+
+  function tooltipFor( side, map, r ) {
+    const lines = [ `${sideLabel( side )} — ${r.agg ? `${r.agg.wins}V / ${r.agg.total}P` : 'sem partidas'}` ];
+    if ( r.agg ) {
+      for ( const p of [ ...r.agg.players ].sort( ( x, y ) => y.total - x.total ) ) {
+        lines.push( `  ${p.nick}: ${p.wins}/${p.total} (${Math.round( ( p.wins / p.total ) * 100 )}%)` );
+      }
+    }
+    if ( r.total && r.total < MAP_MIN_TEAM_MATCHES ) { lines.push( '  (amostra pequena)' ); }
+    return lines.join( '\n' );
+  }
+
+  function clearMapStats() {
+    document.querySelectorAll( '.gcl-map' ).forEach( n => n.remove() );
+    document.querySelectorAll( '.gcl-map-card' ).forEach( c =>
+      c.classList.remove( 'gcl-map-card', 'gcl-map-best-mine', 'gcl-map-best-opp' ) );
+  }
+
+  function renderMapStats() {
+    if ( !mapState || mapState.status !== 'ready' || !mapCards.length ) { return; }
+    const cards = [ ...mapCards ];
+    const names = cards.map( c => normMap( mapTitleOf( c ) ) );
+    const visible = names.filter( Boolean );
+    const sides = mapState.mineSide === 'B' ? [ 'B', 'A' ] : [ 'A', 'B' ];
+    const bestBySide = { A: bestMapFor( 'A', visible ), B: bestMapFor( 'B', visible ) };
+
+    cards.forEach( ( card, i ) => {
+      const map = names[i];
+      if ( !map ) { return; }
+      const rows = sides.map( side => ( { side, r: teamRate( side, map ) } ) );
+      const bestTones = sides.filter( side => bestBySide[side]?.map === map ).map( sideTone );
+      const sig = rows.map( x => `${x.side}:${x.r.pct === null ? '-' : x.r.pct.toFixed( 1 )}:${x.r.total}` )
+        .concat( bestTones ).join( '|' );
+
+      let box = null;
+      for ( let c = card.lastElementChild; c; c = c.previousElementSibling ) {
+        if ( c.classList.contains( 'gcl-map' ) ) { box = c; break; }
+      }
+      if ( box && box.dataset.sig === sig ) { return; } // nada mudou: não toca no DOM
+
+      if ( !card.classList.contains( 'gcl-map-card' ) ) { card.classList.add( 'gcl-map-card' ); }
+      card.classList.toggle( 'gcl-map-best-mine', bestTones.includes( 'mine' ) );
+      card.classList.toggle( 'gcl-map-best-opp', bestTones.includes( 'opp' ) );
+
+      const next = el( 'div', 'gcl-ui gcl-map' );
+      next.dataset.sig = sig;
+      if ( bestTones.length ) {
+        let text;
+        let tone;
+        if ( bestTones.length === 2 ) {
+          text = 'Melhor mapa dos dois';
+          tone = 'both';
+        } else if ( mapState.mineSide ) {
+          tone = bestTones[0];
+          text = tone === 'mine' ? 'Seu melhor mapa' : 'Melhor do adversário';
+        } else {
+          tone = bestTones[0];
+          text = `Melhor do ${tone === 'mine' ? 'Time A' : 'Time B'}`;
+        }
+        next.append( el( 'div', `gcl-map-ribbon gcl-map-ribbon--${tone}`, text ) );
+      }
+      for ( const { side, r } of rows ) {
+        const low = r.pct !== null && r.total < MAP_MIN_TEAM_MATCHES;
+        const row = el( 'div', `gcl-map-row gcl-map-row--${sideTone( side )}${low ? ' gcl-map-row--low' : ''}` );
+        if ( bestBySide[side]?.map === map ) { row.classList.add( 'gcl-map-row--best' ); }
+        row.style.setProperty( '--gcl-p', `${r.pct === null ? 0 : r.pct.toFixed( 1 )}%` );
+        row.title = tooltipFor( side, map, r );
+        row.append(
+          el( 'span', 'gcl-map-team', sideLabel( side ) ),
+          el( 'span', 'gcl-map-pct', r.pct === null ? '—' : `${low ? '~' : ''}${Math.round( r.pct )}%` )
+        );
+        next.append( row );
+      }
+      if ( box ) { box.replaceWith( next ); } else { card.appendChild( next ); }
+    } );
+  }
+
+  function checkMaps() {
+    if ( !settings.mapStats || !isLobbyPage() ) { return; }
+    const now = performance.now();
+    if ( now - lastMapCheck < MAP_CHECK_GAP_MS ) {
+      if ( !mapTrailTimer ) {
+        mapTrailTimer = setTimeout( () => { mapTrailTimer = 0; checkMaps(); }, MAP_CHECK_GAP_MS );
+      }
+      return;
+    }
+    lastMapCheck = now;
+
+    const present = mapCards.length > 0;
+    if ( present && !mapCardsWerePresent ) {
+      mapCardsWerePresent = true;
+      loadMapStats(); // cards acabaram de aparecer: confere os times da partida
+    } else if ( !present && mapCardsWerePresent ) {
+      mapCardsWerePresent = false;
+    } else if ( present ) {
+      renderMapStats(); // idempotente: só escreve se algo mudou
+    }
+  }
+
   // ------------------------------------------------------------------ aplicar config
 
   function applyBodyClasses() {
@@ -413,12 +686,17 @@
     try { media.currentTime = 0; } catch ( _e ) { /* ignore */ }
   }, true );
 
+  function onMutations() {
+    checkReady();
+    checkMaps();
+  }
+
   function ensureObserver() {
-    const needed = settings.autoReady || settings.readySound;
+    const needed = settings.autoReady || settings.readySound || settings.mapStats;
     if ( needed && !observer && document.body ) {
-      observer = new MutationObserver( checkReady );
+      observer = new MutationObserver( onMutations );
       observer.observe( document.body, { childList: true, subtree: true } );
-      checkReady();
+      onMutations();
     } else if ( !needed && observer ) {
       observer.disconnect();
       observer = null;
@@ -433,6 +711,14 @@
     }
     applyBodyClasses();
     ensureObserver();
+    if ( !settings.mapStats ) {
+      mapLoadSeq++;
+      mapState = null;
+      mapCardsWerePresent = false;
+      clearMapStats();
+    } else if ( document.body ) {
+      checkMaps();
+    }
     if ( settings.levelBar ) { renderLevelBar(); } else { removeLevelBar(); }
   }
 

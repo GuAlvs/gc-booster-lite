@@ -28,6 +28,7 @@
       }
     };
     window.__calls = [];
+    Object.keys( localStorage ).filter( k => k.startsWith( 'gcl-maps-' ) ).forEach( k => localStorage.removeItem( k ) );
     window.fetch = async url => {
       url = String( url );
       window.__calls.push( url );
@@ -42,6 +43,27 @@
       }
       if ( url.includes( '/api/box/init/' ) ) {
         return json( { playerInfo: { nick: 'eu', level: 14, rating: 2100 }, lastMatches: [ { id: 9, ratingDiff: -12 } ] } );
+      }
+      if ( url.includes( '/api/lobby/match' ) ) {
+        return json( { data: {
+          teamA: { players: [ { id: 555, nick: 'eu' }, { id: 4001, nick: 'amigo1' }, { id: 4002, nick: 'amigo2' } ] },
+          teamB: { players: [ { idplayer: 1001, nick: 'a' }, { idplayer: 1002, nick: 'b' } ] }
+        } } );
+      }
+      const hist = url.match( /\/api\/box\/history\/(\d+)\/maps/ );
+      if ( hist ) {
+        const H = {
+          555: { de_mirage: [ 6, 10 ], de_inferno: [ 2, 10 ], de_nuke: [ 1, 2 ] },
+          4001: { de_mirage: [ 4, 6 ], de_inferno: [ 3, 5 ] },
+          4002: { de_mirage: [ 1, 4 ], de_ancient: [ 5, 9 ] },
+          1001: { de_mirage: [ 2, 10 ], de_inferno: [ 8, 10 ] },
+          1002: { de_mirage: [ 3, 5 ], de_inferno: [ 4, 6 ], de_ancient: [ 1, 3 ] }
+        }[hist[1]] || {};
+        const list = [];
+        for ( const map in H ) {
+          for ( let i = 0; i < H[map][1]; i++ ) { list.push( { map, win: i < H[map][0] } ); }
+        }
+        return json( list );
       }
       if ( url.includes( '/api/player-card/' ) ) { return json( { stats: [ { stat: 'KDR', value: '1,08' } ] } ); }
       return new Response( '{}', { status: 404 } );
@@ -193,6 +215,31 @@
       results.cmpBtnsWhenNotOwner = document.querySelectorAll( '.gcl-cmp-btn' ).length;
       document.dispatchEvent( new CustomEvent( 'gcl:cfg', { detail: JSON.stringify( { kdr: true, roomAvg: true, compare: true, me: '555' } ) } ) );
       await sleep( 600 );
+
+      // 10) win % por mapa na tela de vetos
+      const vetos = document.createElement( 'div' );
+      vetos.id = 'vetos';
+      vetos.innerHTML = [ 'de_mirage', 'de_inferno', 'de_ancient', 'de_nuke' ].map( m =>
+        `<div class="WasdMapCard" data-map="${m}"><div class="WasdMapCard__mapTitle">${m}</div></div>` ).join( '' );
+      const before = window.__calls.length;
+      document.body.appendChild( vetos );
+      await sleep( 800 );
+      const card = m => document.querySelector( `.WasdMapCard[data-map="${m}"]` );
+      const rows = m => [ ...card( m ).querySelectorAll( '.gcl-map-row' ) ].map( r => r.textContent.replace( /\s+/g, ' ' ).trim() );
+      results.mapRows = Object.fromEntries( [ 'de_mirage', 'de_inferno', 'de_ancient', 'de_nuke' ].map( m => [ m, rows( m ) ] ) );
+      results.mapBestMine = [ ...document.querySelectorAll( '.gcl-map-best-mine' ) ].map( c => c.dataset.map );
+      results.mapBestOpp = [ ...document.querySelectorAll( '.gcl-map-best-opp' ) ].map( c => c.dataset.map );
+      results.mapRibbons = [ ...document.querySelectorAll( '.gcl-map-ribbon' ) ].map( r => r.closest( '.WasdMapCard' ).dataset.map + ': ' + r.textContent );
+      results.mapRequests = window.__calls.slice( before ).map( u => u.replace( location.origin, '' ) );
+      results.mapTooltipMirageMine = card( 'de_mirage' ).querySelector( '.gcl-map-row' ).title;
+      // tela de vetos some e volta (mesma partida): 1 requisição dos times, histórico do cache
+      vetos.remove();
+      await sleep( 500 );
+      const before2 = window.__calls.length;
+      document.body.appendChild( vetos );
+      await sleep( 800 );
+      results.mapRequestsSecondTime = window.__calls.slice( before2 ).map( u => u.replace( location.origin, '' ) );
+      results.mapRowsAfterReturn = document.querySelectorAll( '.gcl-map-row' ).length;
 
       window.__results = results;
       document.getElementById( 'out' ).textContent = JSON.stringify( results, null, 2 );

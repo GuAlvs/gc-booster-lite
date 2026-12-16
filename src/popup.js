@@ -11,7 +11,8 @@ const DEFAULTS = {
   levelBar: true,
   autoShowIp: false,
   hideComplete: false,
-  teamCompare: true
+  teamCompare: true,
+  mapStats: true
 };
 
 const inputs = document.querySelectorAll( '[data-key]' );

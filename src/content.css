@@ -521,3 +521,93 @@ a.gcl-stat:hover { border-color: rgba(255, 255, 255, 0.16); background: rgba(255
 @media (prefers-reduced-motion: reduce) {
   .gcl-cmp-overlay, .gcl-cmp { animation: none; }
 }
+
+/* ---------- Win % por mapa (tela de vetos) ---------- */
+.gcl-map-card {
+  position: relative !important;
+  outline-offset: 2px;
+}
+
+.gcl-map-card.gcl-map-best-mine { outline: 3px solid #3b82f6; }
+.gcl-map-card.gcl-map-best-opp { outline: 3px solid #f97316; }
+.gcl-map-card.gcl-map-best-mine.gcl-map-best-opp {
+  outline: 3px solid #3b82f6;
+  box-shadow: 0 0 0 6px #f97316;
+}
+
+.gcl-map {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  z-index: 3;
+  display: grid;
+  gap: 4px;
+  pointer-events: none;
+  font: 12px/1.2 "Inter", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.gcl-map-ribbon {
+  justify-self: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.gcl-map-ribbon--mine { background: #2563eb; }
+.gcl-map-ribbon--opp { background: #ea580c; }
+.gcl-map-ribbon--both { background: linear-gradient(90deg, #2563eb, #ea580c); }
+
+.gcl-map-row {
+  --gcl-p: 0%;
+  --gcl-tone: #3b82f6;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  overflow: hidden;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(10, 13, 22, 0.86);
+  pointer-events: auto;
+  cursor: help;
+}
+
+.gcl-map-row--opp { --gcl-tone: #f97316; }
+
+/* barra de fundo proporcional à % */
+.gcl-map-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--gcl-p);
+  background: color-mix(in srgb, var(--gcl-tone) 32%, transparent);
+}
+
+.gcl-map-team,
+.gcl-map-pct { position: relative; }
+
+.gcl-map-team {
+  overflow: hidden;
+  color: #cfd5e2;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.gcl-map-pct { color: #fff; font-size: 14px; font-weight: 800; }
+
+.gcl-map-row--best { box-shadow: inset 0 0 0 2px var(--gcl-tone); }
+.gcl-map-row--best .gcl-map-pct { font-size: 16px; }
+.gcl-map-row--low { opacity: 0.55; }

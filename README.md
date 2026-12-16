@@ -9,6 +9,7 @@ Recursos:
 - **KDR dos jogadores** sobre o avatar na lobby, com cor por faixa (vermelho < 0.8 ≤ amarelo < 1.0 ≤ verde-claro < 1.2 ≤ verde).
 - **KDR médio de cada sala** no cabeçalho do card.
 - **Comparação de times**: quando você é dono de uma sala, os cards das outras salas, a lista de desafios recebidos e o card de desafio ganham um botão **Comparar**. Ele abre um modal com o seu time e o adversário lado a lado: KDR médio, level médio, melhor KDR, a lista de jogadores com level e KDR, e quem leva vantagem. Usa só os dados que a GC já manda para a página, sem nenhuma requisição extra, e se atualiza ao vivo.
+- **Win % por mapa na tela de vetos**: cada card de mapa mostra a % de vitória do seu time e do adversário naquele mapa (vitórias ÷ partidas somando os jogadores do time). O mapa mais forte de cada time ganha contorno e etiqueta ("Seu melhor mapa" / "Melhor do adversário"). Mapas com poucas partidas aparecem esmaecidos com "~" e não entram no destaque. Passe o mouse na linha para ver o detalhe por jogador. São 1 requisição para os times e 1 por jogador (no máximo 3 ao mesmo tempo), com cache de 12 h.
 - **Card de progresso de level** (canto inferior esquerdo): anel de progresso na cor do seu level, rating, pontos para subir e para cair, KDR e o resultado da última partida. Recolhe para uma pílula compacta.
 - **Mostrar o IP do servidor** automaticamente (só CSS).
 - **Ocultar pedidos de complete**: esconde o aviso de complete e corta o som dele. É só visual, do seu lado: a GC continua podendo te mandar complete.
@@ -65,8 +66,8 @@ Na lobby simulada, o resultado de cada cenário aparece na própria página e em
 ## Limitações conhecidas
 
 - O auto ready reconhece o botão pelo texto "Ready", igual ao original. Se a GC mudar o texto, o recurso precisa ser ajustado.
-- A barra de level usa a sua sessão logada (cookies) para chamar `/api/box/init` e `/api/player-card`. O original manda também um cabeçalho de autenticação próprio do projeto GC Booster, que **não** foi copiado. Se a GC passar a exigir esse cabeçalho, a barra mostra "Progresso indisponível".
-- Ficaram de fora recursos do original que não foram pedidos: lupa/raio-x, auto complete (aceitar complete sozinho), Discord, estatísticas por mapa, auto kick, sugestões de veto.
+- A barra de level e a win % por mapa usam a sua sessão logada (cookies) para chamar `/api/box/init`, `/api/player-card` e `/api/box/history/{id}/maps`. O original manda também um cabeçalho de autenticação próprio do projeto GC Booster, que **não** foi copiado. Se a GC passar a exigir esse cabeçalho, a barra mostra "Progresso indisponível" e a tela de vetos mostra um aviso de que a win % por mapa está indisponível.
+- Ficaram de fora recursos do original que não foram pedidos: lupa/raio-x, auto complete (aceitar complete sozinho), Discord, estatísticas mensais por mapa, auto kick.
 
 ## Créditos e licença
 
