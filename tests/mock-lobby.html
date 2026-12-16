@@ -233,19 +233,22 @@
       // 10) win % por mapa na tela de vetos
       const vetos = document.createElement( 'div' );
       vetos.id = 'vetos';
-      vetos.innerHTML = [ 'de_mirage', 'de_inferno', 'de_ancient', 'de_nuke' ].map( m =>
-        `<div class="WasdMapCard" data-map="${m}"><div class="WasdMapCard__mapTitle">${m}</div></div>` ).join( '' );
+      const VETOED = [ 'de_ancient', 'de_anubis' ];
+      vetos.innerHTML = '<div class="grid">' + [ 'de_dust2', 'de_nuke', 'de_train', 'de_mirage', 'de_inferno', 'de_ancient', 'de_anubis' ].map( m =>
+        `<div class="WasdMapCard" data-map="${m}">${VETOED.includes( m ) ? '<span class="veto">PRÉ-VETADO</span>' : ''}` +
+        `<div class="WasdMapCard__mapTitle"${VETOED.includes( m ) ? ' style="text-decoration:line-through"' : ''}>${m}</div></div>` ).join( '' ) + '</div>';
       const before = window.__calls.length;
       document.body.appendChild( vetos );
       await sleep( 800 );
       const card = m => document.querySelector( `.WasdMapCard[data-map="${m}"]` );
-      const rows = m => [ ...card( m ).querySelectorAll( '.gcl-map-row' ) ].map( r => r.textContent.replace( /\s+/g, ' ' ).trim() );
-      results.mapRows = Object.fromEntries( [ 'de_mirage', 'de_inferno', 'de_ancient', 'de_nuke' ].map( m => [ m, rows( m ) ] ) );
+      const rows = m => card( m ).querySelector( '.gcl-map' )?.textContent.replace( /\s+/g, ' ' ).trim() ?? null;
+      results.mapRows = Object.fromEntries( [ 'de_dust2', 'de_nuke', 'de_mirage', 'de_inferno', 'de_ancient', 'de_anubis' ].map( m => [ m, rows( m ) ] ) );
+      results.mapLegend = document.querySelector( '.gcl-map-legend' )?.textContent ?? null;
       results.mapBestMine = [ ...document.querySelectorAll( '.gcl-map-best-mine' ) ].map( c => c.dataset.map );
       results.mapBestOpp = [ ...document.querySelectorAll( '.gcl-map-best-opp' ) ].map( c => c.dataset.map );
-      results.mapRibbons = [ ...document.querySelectorAll( '.gcl-map-ribbon' ) ].map( r => r.closest( '.WasdMapCard' ).dataset.map + ': ' + r.textContent );
+      results.mapTags = [ ...document.querySelectorAll( '.gcl-map-tag' ) ].map( r => r.closest( '.WasdMapCard' ).dataset.map + ': ' + r.textContent );
       results.mapRequests = window.__calls.slice( before ).map( u => u.replace( location.origin, '' ) );
-      results.mapTooltipMirageMine = card( 'de_mirage' ).querySelector( '.gcl-map-row' ).title;
+      results.mapTooltipMirage = card( 'de_mirage' ).querySelector( '.gcl-map' ).title;
       // tela de vetos some e volta (mesma partida): 1 requisição dos times, histórico do cache
       vetos.remove();
       await sleep( 500 );
@@ -253,7 +256,7 @@
       document.body.appendChild( vetos );
       await sleep( 800 );
       results.mapRequestsSecondTime = window.__calls.slice( before2 ).map( u => u.replace( location.origin, '' ) );
-      results.mapRowsAfterReturn = document.querySelectorAll( '.gcl-map-row' ).length;
+      results.mapBoxesAfterReturn = document.querySelectorAll( '.gcl-map' ).length;
 
       // 12) sua sala: KDR só sobre a foto + KDR médio da sala acima do primeiro jogador
       results.inlineDuplicates = document.querySelectorAll( '.gcl-kdr-inline' ).length;

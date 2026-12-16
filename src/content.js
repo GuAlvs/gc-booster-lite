@@ -615,11 +615,6 @@
     return side === mapState.mineSide ? 'Seu time' : 'Adversário';
   }
 
-  function sideTone( side ) {
-    if ( !mapState.mineSide ) { return side === 'A' ? 'mine' : 'opp'; }
-    return side === mapState.mineSide ? 'mine' : 'opp';
-  }
-
   function tooltipFor( side, map, r ) {
     const lines = [ `${sideLabel( side )} — ${r.agg ? `${r.agg.wins}V / ${r.agg.total}P` : 'sem partidas'}` ];
     if ( r.agg ) {
@@ -631,66 +626,108 @@
     return lines.join( '\n' );
   }
 
+  // Mapa já vetado / pré-vetado: a GC risca o nome, mostra "VETADO" e um X.
+  const VETO_TEXT = /vetad|vetoed|banid|banned/i;
+  function isVetoed( card ) {
+    if ( /veto|ban|disabled|removed/i.test( card.className ) ) { return true; }
+    if ( VETO_TEXT.test( card.textContent ) ) { return true; }
+    const title = card.querySelector( '.WasdMapCard__mapTitle' );
+    return Boolean( title && getComputedStyle( title ).textDecorationLine.includes( 'line-through' ) );
+  }
+
   function clearMapStats() {
-    document.querySelectorAll( '.gcl-map' ).forEach( n => n.remove() );
+    document.querySelectorAll( '.gcl-map, .gcl-map-legend' ).forEach( n => n.remove() );
     document.querySelectorAll( '.gcl-map-card' ).forEach( c =>
       c.classList.remove( 'gcl-map-card', 'gcl-map-best-mine', 'gcl-map-best-opp' ) );
+  }
+
+  function renderMapLegend( cards ) {
+    let common = cards[0].parentElement;
+    while ( common && !cards.every( c => common.contains( c ) ) ) { common = common.parentElement; }
+    if ( !common || common === document.body ) { return; }
+    const prev = common.previousElementSibling;
+    if ( prev && prev.classList.contains( 'gcl-map-legend' ) ) { return; }
+    document.querySelectorAll( '.gcl-map-legend' ).forEach( n => n.remove() );
+    const legend = el( 'div', 'gcl-ui gcl-map-legend' );
+    const mineLabel = mapState.mineSide ? 'Seu time' : 'Time A';
+    const oppLabel = mapState.mineSide ? 'Adversário' : 'Time B';
+    legend.append(
+      el( 'span', 'gcl-map-legend-item gcl-map-legend-item--mine', mineLabel ),
+      el( 'span', 'gcl-map-legend-item gcl-map-legend-item--opp', oppLabel ),
+      el( 'span', 'gcl-map-legend-hint', 'win % por mapa · passe o mouse para detalhes' )
+    );
+    common.before( legend );
   }
 
   function renderMapStats() {
     if ( !mapState || mapState.status !== 'ready' || !mapCards.length ) { return; }
     const cards = [ ...mapCards ];
     const names = cards.map( c => normMap( mapTitleOf( c ) ) );
-    const visible = names.filter( Boolean );
-    const sides = mapState.mineSide === 'B' ? [ 'B', 'A' ] : [ 'A', 'B' ];
-    const bestBySide = { A: bestMapFor( 'A', visible ), B: bestMapFor( 'B', visible ) };
+    const vetoed = cards.map( isVetoed );
+    const available = names.filter( ( n, i ) => n && !vetoed[i] );
+    const mineSide = mapState.mineSide === 'B' ? 'B' : 'A';
+    const oppSide = mineSide === 'A' ? 'B' : 'A';
+    const bestMine = bestMapFor( mineSide, available );
+    const bestOpp = bestMapFor( oppSide, available );
+
+    renderMapLegend( cards );
 
     cards.forEach( ( card, i ) => {
       const map = names[i];
       if ( !map ) { return; }
-      const rows = sides.map( side => ( { side, r: teamRate( side, map ) } ) );
-      const bestTones = sides.filter( side => bestBySide[side]?.map === map ).map( sideTone );
-      const sig = rows.map( x => `${x.side}:${x.r.pct === null ? '-' : x.r.pct.toFixed( 1 )}:${x.r.total}` )
-        .concat( bestTones ).join( '|' );
-
       let box = null;
       for ( let c = card.lastElementChild; c; c = c.previousElementSibling ) {
         if ( c.classList.contains( 'gcl-map' ) ) { box = c; break; }
       }
+      if ( vetoed[i] ) {
+        // Vetado: sem estatística e sem destaque, para não poluir.
+        if ( box ) { box.remove(); }
+        card.classList.remove( 'gcl-map-best-mine', 'gcl-map-best-opp' );
+        return;
+      }
+
+      const a = teamRate( mineSide, map );
+      const b = teamRate( oppSide, map );
+      const isBestMine = bestMine?.map === map;
+      const isBestOpp = bestOpp?.map === map;
+      const sig = [ a.pct, a.total, b.pct, b.total, isBestMine, isBestOpp ].join( '|' );
       if ( box && box.dataset.sig === sig ) { return; } // nada mudou: não toca no DOM
 
       if ( !card.classList.contains( 'gcl-map-card' ) ) { card.classList.add( 'gcl-map-card' ); }
-      card.classList.toggle( 'gcl-map-best-mine', bestTones.includes( 'mine' ) );
-      card.classList.toggle( 'gcl-map-best-opp', bestTones.includes( 'opp' ) );
+      card.classList.toggle( 'gcl-map-best-mine', isBestMine );
+      card.classList.toggle( 'gcl-map-best-opp', isBestOpp );
 
       const next = el( 'div', 'gcl-ui gcl-map' );
       next.dataset.sig = sig;
-      if ( bestTones.length ) {
+      next.title = `${tooltipFor( mineSide, map, a )}\n\n${tooltipFor( oppSide, map, b )}`;
+
+      const fmt = r => ( r.pct === null ? '—' : `${r.total < MAP_MIN_TEAM_MATCHES ? '~' : ''}${Math.round( r.pct )}%` );
+      const strip = el( 'div', 'gcl-map-strip' );
+      const left = el( 'span', 'gcl-map-num gcl-map-num--mine', fmt( a ) );
+      const right = el( 'span', 'gcl-map-num gcl-map-num--opp', fmt( b ) );
+      if ( a.pct !== null && a.total < MAP_MIN_TEAM_MATCHES ) { left.classList.add( 'gcl-map-num--low' ); }
+      if ( b.pct !== null && b.total < MAP_MIN_TEAM_MATCHES ) { right.classList.add( 'gcl-map-num--low' ); }
+      const bar = el( 'span', 'gcl-map-bar' );
+      const share = a.pct !== null && b.pct !== null && a.pct + b.pct > 0 ? ( a.pct / ( a.pct + b.pct ) ) * 100 : 50;
+      bar.style.setProperty( '--gcl-share', `${share.toFixed( 1 )}%` );
+      if ( a.pct === null || b.pct === null ) { bar.classList.add( 'gcl-map-bar--empty' ); }
+      strip.append( left, bar, right );
+      next.append( strip );
+
+      if ( isBestMine || isBestOpp ) {
         let text;
         let tone;
-        if ( bestTones.length === 2 ) {
-          text = 'Melhor mapa dos dois';
+        if ( isBestMine && isBestOpp ) {
+          text = '★ Melhor dos dois';
           tone = 'both';
-        } else if ( mapState.mineSide ) {
-          tone = bestTones[0];
-          text = tone === 'mine' ? 'Seu melhor mapa' : 'Melhor do adversário';
+        } else if ( isBestMine ) {
+          text = mapState.mineSide ? '★ Seu melhor' : '★ Melhor do A';
+          tone = 'mine';
         } else {
-          tone = bestTones[0];
-          text = `Melhor do ${tone === 'mine' ? 'Time A' : 'Time B'}`;
+          text = mapState.mineSide ? '★ Melhor deles' : '★ Melhor do B';
+          tone = 'opp';
         }
-        next.append( el( 'div', `gcl-map-ribbon gcl-map-ribbon--${tone}`, text ) );
-      }
-      for ( const { side, r } of rows ) {
-        const low = r.pct !== null && r.total < MAP_MIN_TEAM_MATCHES;
-        const row = el( 'div', `gcl-map-row gcl-map-row--${sideTone( side )}${low ? ' gcl-map-row--low' : ''}` );
-        if ( bestBySide[side]?.map === map ) { row.classList.add( 'gcl-map-row--best' ); }
-        row.style.setProperty( '--gcl-p', `${r.pct === null ? 0 : r.pct.toFixed( 1 )}%` );
-        row.title = tooltipFor( side, map, r );
-        row.append(
-          el( 'span', 'gcl-map-team', sideLabel( side ) ),
-          el( 'span', 'gcl-map-pct', r.pct === null ? '—' : `${low ? '~' : ''}${Math.round( r.pct )}%` )
-        );
-        next.append( row );
+        next.append( el( 'span', `gcl-map-tag gcl-map-tag--${tone}`, text ) );
       }
       if ( box ) { box.replaceWith( next ); } else { card.appendChild( next ); }
     } );

@@ -532,17 +532,30 @@ a.gcl-stat:hover { border-color: rgba(255, 255, 255, 0.16); background: rgba(255
   .gcl-cmp-overlay, .gcl-cmp { animation: none; }
 }
 
-/* ---------- Win % por mapa (tela de vetos) ---------- */
+/* ---------- Win % por mapa (tela de vetos) ----------
+   Propriedades de texto com !important: o card da GC herda fonte, caixa alta e
+   espaçamento que deformavam o texto da extensão. */
 .gcl-map-card {
   position: relative !important;
-  outline-offset: 2px;
 }
 
-.gcl-map-card.gcl-map-best-mine { outline: 3px solid #3b82f6; }
-.gcl-map-card.gcl-map-best-opp { outline: 3px solid #f97316; }
+.gcl-map-card.gcl-map-best-mine { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.gcl-map-card.gcl-map-best-opp { outline: 2px solid #f97316; outline-offset: 2px; }
 .gcl-map-card.gcl-map-best-mine.gcl-map-best-opp {
-  outline: 3px solid #3b82f6;
-  box-shadow: 0 0 0 6px #f97316;
+  outline: 2px solid #3b82f6;
+  box-shadow: 0 0 0 4px #f97316;
+}
+
+.gcl-map,
+.gcl-map *,
+.gcl-map-legend,
+.gcl-map-legend * {
+  box-sizing: border-box !important;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  text-decoration: none !important;
+  line-height: 1 !important;
 }
 
 .gcl-map {
@@ -551,76 +564,92 @@ a.gcl-stat:hover { border-color: rgba(255, 255, 255, 0.16); background: rgba(255
   left: 6px;
   right: 6px;
   z-index: 3;
-  display: grid;
-  gap: 4px;
-  pointer-events: none;
-  font: 12px/1.2 "Inter", "Segoe UI", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-
-.gcl-map-ribbon {
-  justify-self: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-}
-
-.gcl-map-ribbon--mine { background: #2563eb; }
-.gcl-map-ribbon--opp { background: #ea580c; }
-.gcl-map-ribbon--both { background: linear-gradient(90deg, #2563eb, #ea580c); }
-
-.gcl-map-row {
-  --gcl-p: 0%;
-  --gcl-tone: #3b82f6;
-  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  overflow: hidden;
-  padding: 4px 8px;
-  border-radius: 7px;
-  background: rgba(10, 13, 22, 0.86);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   pointer-events: auto;
   cursor: help;
 }
 
-.gcl-map-row--opp { --gcl-tone: #f97316; }
-
-/* barra de fundo proporcional à % */
-.gcl-map-row::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--gcl-p);
-  background: color-mix(in srgb, var(--gcl-tone) 32%, transparent);
+.gcl-map-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(8, 11, 18, 0.82);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
 }
 
-.gcl-map-team,
-.gcl-map-pct { position: relative; }
+.gcl-map-num {
+  flex: 0 0 auto;
+  min-width: 30px;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  font-variant-numeric: tabular-nums;
+}
 
-.gcl-map-team {
-  overflow: hidden;
-  color: #cfd5e2;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.gcl-map-num--mine { color: #93c5fd !important; text-align: left; }
+.gcl-map-num--opp { color: #fdba74 !important; text-align: right; }
+.gcl-map-num--low { opacity: 0.55; }
+
+.gcl-map-bar {
+  --gcl-share: 50%;
+  flex: 1 1 auto;
+  min-width: 16px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6 0 var(--gcl-share), #f97316 var(--gcl-share) 100%);
+}
+
+.gcl-map-bar--empty { background: rgba(255, 255, 255, 0.15); }
+
+.gcl-map-tag {
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: #fff !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
-.gcl-map-pct { color: #fff; font-size: 14px; font-weight: 800; }
+.gcl-map-tag--mine { background: #2563eb; }
+.gcl-map-tag--opp { background: #ea580c; }
+.gcl-map-tag--both { background: linear-gradient(90deg, #2563eb, #ea580c); }
 
-.gcl-map-row--best { box-shadow: inset 0 0 0 2px var(--gcl-tone); }
-.gcl-map-row--best .gcl-map-pct { font-size: 16px; }
-.gcl-map-row--low { opacity: 0.55; }
+.gcl-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 16px;
+  margin: 0 0 12px;
+  color: #8b93a7;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.gcl-map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #e6e8ef;
+}
+
+.gcl-map-legend-item::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.gcl-map-legend-item--mine::before { background: #3b82f6; }
+.gcl-map-legend-item--opp::before { background: #f97316; }
+.gcl-map-legend-hint { color: #6b7385; font-weight: 500 !important; }
 
 /* ---------- KDR médio da sua sala (barra lateral) ---------- */
 .gcl-myroom-avg {
