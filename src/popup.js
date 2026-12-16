@@ -10,7 +10,8 @@ const DEFAULTS = {
   roomAvgKdr: true,
   levelBar: true,
   autoShowIp: false,
-  hideComplete: false
+  hideComplete: false,
+  teamCompare: true
 };
 
 const inputs = document.querySelectorAll( '[data-key]' );

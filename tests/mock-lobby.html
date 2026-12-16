@@ -34,8 +34,10 @@
       const json = body => new Response( JSON.stringify( body ), { headers: { 'Content-Type': 'application/json' } } );
       if ( url.includes( '/lobbyBeta/listRooms' ) ) {
         return json( { success: true, lobbyList: { lobbys: {
-          111: { members: { 1001: { nick: 'a', kdr: 0.75 }, 1002: { nick: 'b', kdr: '1.30' } } },
-          222: { members: { 2001: { nick: 'c', kdr: 1.05 } } }
+          111: { idadmin: 1001, members: { 1001: { nick: 'a', kdr: 0.75, level: 12 }, 1002: { nick: 'b', kdr: '1.30', level: 18 } } },
+          222: { members: { 2001: { nick: 'c', kdr: 1.05 } } },
+          333: { idadmin: 555, members: { 555: { nick: 'eu', kdr: 1.08, level: 14 }, 4001: { nick: 'amigo1', kdr: 1.4, level: 16 },
+            4002: { nick: 'amigo2', kdr: 0.9, level: 9 } } }
         } } } );
       }
       if ( url.includes( '/api/box/init/' ) ) {
@@ -63,6 +65,12 @@
       <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-3001"><span class="avatar"></span></div></a>
     </div>
   </div>
+  <div id="roomCardWrapper-333">
+    <div class="CardHeader"><div class="CardHeader__title-row"><h1 class="CardHeader__title">Minha sala</h1></div></div>
+    <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-555"><span class="avatar"></span></div></a>
+  </div>
+  <div class="MyRoomPlayers"><div class="player"><a href="/player/555">eu</a></div></div>
+  <ul><li id="challenge_111">Desafio da sala 111</li></ul>
   <div id="noise"></div>
   <pre id="out">rodando…</pre>
   <script>
@@ -153,6 +161,38 @@
       audio.play().catch( () => {} );
       await sleep( 50 );
       results.completeSoundCut = audio.paused && audio.muted;
+
+      // 9) comparação de times (sou dono da sala 333)
+      chrome.storage.sync.set( { kdrBadges: true } );
+      await sleep( 600 );
+      const has = sel => Boolean( document.querySelector( `${sel} .gcl-cmp-btn` ) );
+      results.cmpBtnRoom111 = has( '#roomCardWrapper-111' );
+      results.cmpBtnChallenge = has( '#challenge_111' );
+      results.cmpBtnOwnRoom = has( '#roomCardWrapper-333' );
+      let cardClicks = 0;
+      document.getElementById( 'roomCardWrapper-111' ).addEventListener( 'click', () => { cardClicks++; } );
+      document.querySelector( '#roomCardWrapper-111 .gcl-cmp-btn' ).click();
+      await sleep( 50 );
+      results.cmpClickLeakedToCard = cardClicks > 0;
+      const modalEl = document.querySelector( '.gcl-cmp' );
+      results.cmpModalOpen = Boolean( modalEl );
+      results.cmpVerdict = modalEl?.querySelector( '.gcl-cmp-verdict' )?.textContent ?? null;
+      results.cmpMetrics = [ ...( modalEl?.querySelectorAll( '.gcl-cmp-metric' ) ?? [] ) ]
+        .map( r => r.textContent.replace( /\s+/g, ' ' ).trim() );
+      results.cmpMine = [ ...( modalEl?.querySelectorAll( '.gcl-cmp-team--mine .gcl-cmp-player' ) ?? [] ) ]
+        .map( r => r.textContent.replace( /\s+/g, ' ' ).trim() );
+      results.cmpOpp = [ ...( modalEl?.querySelectorAll( '.gcl-cmp-team--opp .gcl-cmp-player' ) ?? [] ) ]
+        .map( r => r.textContent.replace( /\s+/g, ' ' ).trim() );
+      window.__keepModalForScreenshot = true;
+      document.dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Escape' } ) );
+      await sleep( 50 );
+      results.cmpEscCloses = !document.querySelector( '.gcl-cmp' );
+      // quem não é dono não vê os botões
+      document.dispatchEvent( new CustomEvent( 'gcl:cfg', { detail: JSON.stringify( { kdr: true, roomAvg: true, compare: true, me: '4001' } ) } ) );
+      await sleep( 600 );
+      results.cmpBtnsWhenNotOwner = document.querySelectorAll( '.gcl-cmp-btn' ).length;
+      document.dispatchEvent( new CustomEvent( 'gcl:cfg', { detail: JSON.stringify( { kdr: true, roomAvg: true, compare: true, me: '555' } ) } ) );
+      await sleep( 600 );
 
       window.__results = results;
       document.getElementById( 'out' ).textContent = JSON.stringify( results, null, 2 );

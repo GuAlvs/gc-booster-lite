@@ -21,7 +21,8 @@
     roomAvgKdr: true,
     levelBar: true,
     autoShowIp: false,
-  hideComplete: false
+  hideComplete: false,
+  teamCompare: true
   };
 
   // Faixas de rating por level (1..21), mesmas usadas pela GC.
@@ -36,6 +37,7 @@
   const LEVEL_CACHE_TTL_MS = 90 * 1000;
 
   let settings = { ...DEFAULTS };
+  let myPlayerId = null; // lido das tags <script> da GC quando o DOM fica pronto
   let observer = null;
 
   // ------------------------------------------------------------------ util
@@ -63,7 +65,12 @@
 
   function sendConfigToPage() {
     document.dispatchEvent( new CustomEvent( 'gcl:cfg', {
-      detail: JSON.stringify( { kdr: settings.kdrBadges, roomAvg: settings.roomAvgKdr } )
+      detail: JSON.stringify( {
+        kdr: settings.kdrBadges,
+        roomAvg: settings.roomAvgKdr,
+        compare: settings.teamCompare,
+        me: myPlayerId
+      } )
     } ) );
   }
   document.addEventListener( 'gcl:hello', sendConfigToPage );
@@ -420,6 +427,10 @@
   }
 
   function applyAll() {
+    if ( !myPlayerId ) {
+      myPlayerId = getPlayerId();
+      if ( myPlayerId ) { sendConfigToPage(); }
+    }
     applyBodyClasses();
     ensureObserver();
     if ( settings.levelBar ) { renderLevelBar(); } else { removeLevelBar(); }
@@ -441,7 +452,7 @@
       }
     }
     if ( !touched ) { return; }
-    if ( 'kdrBadges' in changes || 'roomAvgKdr' in changes ) { sendConfigToPage(); }
+    if ( 'kdrBadges' in changes || 'roomAvgKdr' in changes || 'teamCompare' in changes ) { sendConfigToPage(); }
     onDomReady( applyAll );
   } );
 } )();

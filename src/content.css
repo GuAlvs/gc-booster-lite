@@ -292,3 +292,232 @@ a.gcl-stat:hover { border-color: rgba(255, 255, 255, 0.16); background: rgba(255
   .gcl-level,
   .gcl-level * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- Comparação de times ---------- */
+.gcl-cmp-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(15, 20, 32, 0.85);
+  color: #e6e8ef;
+  font: 700 11px/1 "Inter", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.gcl-cmp-btn:hover { border-color: rgba(255, 255, 255, 0.3); background: #1f2a44; }
+.gcl-cmp-btn:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+
+.gcl-cmp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(5, 7, 12, 0.6);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  animation: gcl-fade 0.15s ease-out;
+}
+
+.gcl-cmp {
+  box-sizing: border-box;
+  width: min(600px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: #0f131e;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: #e6e8ef;
+  font: 12px/1.4 "Inter", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  animation: gcl-pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.gcl-cmp *, .gcl-cmp *::before, .gcl-cmp *::after { box-sizing: border-box; }
+
+.gcl-cmp-header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 12px;
+}
+
+.gcl-cmp-titles { display: flex; flex-direction: column; gap: 2px; }
+.gcl-cmp-title { margin: 0; color: #fff; font-size: 16px; font-weight: 800; }
+.gcl-cmp-subtitle { color: #8b93a7; font-size: 11px; }
+
+.gcl-cmp-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #8b93a7;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.gcl-cmp-close:hover { color: #fff; border-color: rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.06); }
+.gcl-cmp-close:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+
+.gcl-cmp-body { display: grid; gap: 14px; margin-top: 14px; }
+
+.gcl-cmp-verdict {
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  font-weight: 700;
+  text-align: center;
+}
+
+.gcl-cmp-verdict--good { border-color: rgba(74, 222, 128, 0.35); background: rgba(74, 222, 128, 0.08); color: #86efac; }
+.gcl-cmp-verdict--bad { border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.08); color: #fca5a5; }
+
+.gcl-cmp-summary { display: grid; gap: 8px; }
+
+.gcl-cmp-heads {
+  display: flex;
+  justify-content: space-between;
+  color: #8b93a7;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.gcl-cmp-heads .gcl-cmp-side:first-child { color: #93c5fd; }
+.gcl-cmp-heads .gcl-cmp-side--right { color: #fdba74; }
+
+.gcl-cmp-metric {
+  display: grid;
+  grid-template-columns: 56px 1fr 56px;
+  align-items: center;
+  gap: 10px;
+}
+
+.gcl-cmp-mval { color: #cfd5e2; font-size: 15px; font-weight: 700; }
+.gcl-cmp-mval--right { text-align: right; }
+.gcl-cmp-better { color: #4ade80; }
+
+.gcl-cmp-mid { display: grid; gap: 4px; }
+.gcl-cmp-mlabel { color: #8b93a7; font-size: 10px; font-weight: 600; text-align: center; letter-spacing: 0.04em; }
+
+.gcl-cmp-split {
+  --gcl-share: 50%;
+  height: 6px;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, #3b82f6 0 var(--gcl-share), #f97316 var(--gcl-share) 100%);
+  opacity: 0.9;
+}
+
+.gcl-cmp-teams {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.gcl-cmp-team {
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+
+.gcl-cmp-team-title {
+  margin-bottom: 6px;
+  color: #8b93a7;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gcl-cmp-team-title::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.gcl-cmp-team--mine .gcl-cmp-team-title { color: #93c5fd; }
+.gcl-cmp-team--opp .gcl-cmp-team-title { color: #fdba74; }
+
+.gcl-cmp-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+
+.gcl-cmp-player {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.gcl-cmp-player:hover { background: rgba(255, 255, 255, 0.04); }
+
+.gcl-cmp-lv {
+  --gcl-lv: #3a3f52;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--gcl-lv);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.gcl-cmp-name {
+  overflow: hidden;
+  color: #e6e8ef;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-decoration: none;
+}
+
+.gcl-cmp-name:hover { color: #fff; text-decoration: underline; }
+
+.gcl-cmp-kdr {
+  min-width: 38px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #9aa3b5;
+  font-weight: 800;
+  text-align: center;
+}
+
+.gcl-cmp-empty { padding: 10px 0; color: #6b7385; text-align: center; }
+
+@keyframes gcl-fade { from { opacity: 0; } }
+@keyframes gcl-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+
+@media (max-width: 520px) {
+  .gcl-cmp-teams { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gcl-cmp-overlay, .gcl-cmp { animation: none; }
+}

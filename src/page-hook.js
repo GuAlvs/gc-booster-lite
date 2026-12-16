@@ -4,7 +4,8 @@
  * Captura o KDR dos jogadores a partir de:
  *   - resposta HTTP de /lobbyBeta/listRooms (fetch ou XHR);
  *   - frames binários de sala do WebSocket da GC.
- * e desenha os badges de KDR sobre os avatares.
+ * e desenha os badges de KDR sobre os avatares. Também guarda nick/level/sala de cada
+ * jogador para o modal de comparação de times (sem nenhuma requisição extra à GC).
  *
  * Regras de performance:
  *   - Os ganchos de rede só fazem uma comparação de string por requisição; nada é
@@ -27,9 +28,14 @@
 
   // null = ainda não recebemos a configuração; nesse intervalo capturamos os dados
   // (barato) para não perder a primeira lista de salas.
-  const cfg = { kdr: null, roomAvg: null };
+  const cfg = { kdr: null, roomAvg: null, compare: null, me: null };
 
   const kdrById = new Map();
+  const infoById = new Map(); // id -> { name, level }
+  const rooms = new Map(); // roomId -> { ids: string[], admin: string|null }
+  const roomOfPlayer = new Map(); // id -> roomId
+  const MAX_ROOMS_CACHED = 600;
+  let dataVersion = 0;
 
   // ------------------------------------------------------------------ dados
 
@@ -51,33 +57,87 @@
   }
 
   function capturing() {
-    return cfg.kdr !== false;
+    return cfg.kdr !== false || cfg.compare !== false;
+  }
+
+  function active() {
+    return Boolean( cfg.kdr || cfg.compare );
+  }
+
+  function setInfo( id, name, level ) {
+    if ( !id ) { return false; }
+    const key = String( id );
+    const old = infoById.get( key );
+    const next = {
+      name: name || old?.name || null,
+      level: Number.isInteger( level ) && level >= 0 ? level : ( old?.level ?? null )
+    };
+    if ( old && old.name === next.name && old.level === next.level ) { return false; }
+    infoById.delete( key );
+    infoById.set( key, next );
+    if ( infoById.size > MAX_PLAYERS_CACHED ) { infoById.delete( infoById.keys().next().value ); }
+    return true;
+  }
+
+  function setRoom( roomId, ids, admin ) {
+    const key = String( roomId );
+    const old = rooms.get( key );
+    if ( old ) {
+      for ( const id of old.ids ) {
+        if ( roomOfPlayer.get( id ) === key ) { roomOfPlayer.delete( id ); }
+      }
+    }
+    rooms.delete( key );
+    rooms.set( key, { ids, admin: admin ? String( admin ) : ( old?.admin ?? null ) } );
+    for ( const id of ids ) { roomOfPlayer.set( id, key ); }
+    if ( rooms.size > MAX_ROOMS_CACHED ) {
+      const oldest = rooms.keys().next().value;
+      for ( const id of rooms.get( oldest ).ids ) {
+        if ( roomOfPlayer.get( id ) === oldest ) { roomOfPlayer.delete( id ); }
+      }
+      rooms.delete( oldest );
+    }
+  }
+
+  function toLevel( raw ) {
+    const n = Number( raw );
+    return Number.isInteger( n ) && n >= 0 && n <= 25 ? n : null;
   }
 
   function ingestListRooms( data ) {
     const lobbys = data?.lobbyList?.lobbys;
     if ( !lobbys || typeof lobbys !== 'object' ) { return; }
-    let changed = false;
     for ( const roomId in lobbys ) {
-      const members = lobbys[roomId]?.members;
+      const room = lobbys[roomId];
+      const members = room?.members;
       if ( !members ) { continue; }
+      const ids = [];
       for ( const playerId in members ) {
-        const raw = members[playerId]?.kdr;
-        if ( raw === null || raw === undefined || raw === '' ) { continue; }
-        if ( setKdr( playerId, Number( raw ) ) ) { changed = true; }
+        const m = members[playerId] || {};
+        ids.push( String( playerId ) );
+        setInfo( playerId, m.nick, toLevel( m.level ) );
+        const raw = m.kdr;
+        if ( raw !== null && raw !== undefined && raw !== '' ) { setKdr( playerId, Number( raw ) ); }
       }
+      setRoom( roomId, ids, room.idadmin );
     }
-    if ( changed ) { requestRender(); }
+    dataVersion++;
+    requestRender();
   }
 
   function ingestSocketFrame( u8 ) {
     const room = proto.decodeRoom( u8 );
     if ( !room ) { return; }
-    let changed = false;
+    const ids = [];
     for ( const p of room.players ) {
-      if ( setKdr( p.id, p.kdr ) ) { changed = true; }
+      if ( !p.id ) { continue; }
+      ids.push( p.id );
+      setKdr( p.id, p.kdr );
+      setInfo( p.id, p.name, toLevel( p.level ) );
     }
-    if ( changed ) { requestRender(); }
+    setRoom( room.roomId, ids, null );
+    dataVersion++;
+    requestRender();
   }
 
   // ------------------------------------------------------------------ ganchos de rede
@@ -145,19 +205,23 @@
   let observer = null;
 
   function requestRender() {
-    if ( !cfg.kdr || renderTimer || document.hidden ) { return; }
+    if ( !active() || renderTimer || document.hidden ) { return; }
     const wait = Math.max( 0, RENDER_INTERVAL_MS - ( performance.now() - lastRender ) );
     renderTimer = setTimeout( runRender, wait );
   }
 
   function runRender() {
     renderTimer = 0;
-    if ( !cfg.kdr || !document.body ) { return; }
+    if ( !active() || !document.body ) { return; }
     if ( document.hidden ) { return; } // volta pelo visibilitychange
     lastRender = performance.now();
-    renderPlayerBadges();
-    renderTeamBadges();
-    if ( cfg.roomAvg ) { renderRoomAverages(); }
+    if ( cfg.kdr ) {
+      renderPlayerBadges();
+      renderTeamBadges();
+      if ( cfg.roomAvg ) { renderRoomAverages(); }
+    }
+    if ( cfg.compare ) { renderCompareButtons(); }
+    refreshCompareModal();
   }
 
   function tier( k ) {
@@ -258,22 +322,280 @@
   }
 
   function applyConfig() {
-    if ( cfg.kdr ) {
+    if ( active() ) {
       if ( document.body ) {
         startObserver();
         requestRender();
       } else {
-        document.addEventListener( 'DOMContentLoaded', () => { if ( cfg.kdr ) { startObserver(); requestRender(); } },
+        document.addEventListener( 'DOMContentLoaded', () => { if ( active() ) { startObserver(); requestRender(); } },
           { once: true } );
       }
     } else {
       stopObserver();
       kdrById.clear();
-      if ( document.body ) { clearBadges(); }
+      infoById.clear();
+      rooms.clear();
+      roomOfPlayer.clear();
     }
-    if ( cfg.kdr && !cfg.roomAvg && document.body ) {
+    if ( !document.body ) { return; }
+    if ( !cfg.kdr ) { clearBadges(); }
+    if ( cfg.kdr && !cfg.roomAvg ) {
       document.querySelectorAll( '.gcl-kdr-avg' ).forEach( el => el.remove() );
     }
+    if ( !cfg.compare ) {
+      removeCompareButtons();
+      closeCompareModal();
+    }
+  }
+
+  // ------------------------------------------------------------------ comparação de times
+  //
+  // Quando você está numa sala como dono, cada sala que dá para desafiar e cada desafio
+  // recebido ganha um botão "Comparar". O modal usa só os dados já capturados
+  // (lista de salas + WebSocket): nenhuma requisição extra é feita.
+
+  const LEVEL_COLORS = [ '#58597a', '#643284', '#5c2d84', '#532883', '#492381', '#402686', '#2d3a8a', '#2967b0',
+    '#2967b0', '#2a7bc2', '#2a8acc', '#3e9cb7', '#53a18b', '#68a761', '#7cac35', '#91b20a', '#bdb700', '#f0bc00',
+    '#f89a06', '#f46e12', '#ff0022', '#ff0022' ];
+  const CMP_TARGETS = '[id^="roomCardWrapper-"], li[id^="challenge_"], .LobbyChallengeCard__item';
+  const MY_ROOM_SELECTOR = '.MyRoomPlayers, [id^="integrantesLobby"]';
+  const CLOSE_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" ' +
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+  let compareButtonsShown = false;
+  let modal = null; // { overlay, body, roomId, source, version }
+
+  function idsFromDom( root ) {
+    const ids = new Set();
+    root.querySelectorAll( `[id^="${WRAPPER_PREFIX}"]` ).forEach( w => ids.add( w.id.slice( WRAPPER_PREFIX.length ) ) );
+    root.querySelectorAll( 'a[href*="/player/"], a[href*="/jogador/"]' ).forEach( a => {
+      const m = PLAYER_HREF.exec( a.getAttribute( 'href' ) || '' );
+      if ( m ) { ids.add( m[1] ); }
+    } );
+    return [ ...ids ];
+  }
+
+  // Sua sala: pelos dados (sala que contém o seu id) ou, se ainda não chegaram, pelo DOM.
+  function getMyTeam() {
+    const roomId = cfg.me ? roomOfPlayer.get( cfg.me ) : null;
+    if ( roomId && rooms.has( roomId ) ) {
+      const room = rooms.get( roomId );
+      return { roomId, ids: room.ids, admin: room.admin };
+    }
+    const box = document.querySelector( MY_ROOM_SELECTOR );
+    const ids = box ? idsFromDom( box ) : [];
+    if ( !ids.length ) { return null; }
+    return { roomId: null, ids, admin: null };
+  }
+
+  function amOwner( team ) {
+    if ( !team ) { return false; }
+    if ( team.admin && cfg.me ) { return team.admin === cfg.me; }
+    return true; // sem informação de dono: não esconde o recurso
+  }
+
+  function targetRoomId( el ) {
+    const id = el.id || '';
+    if ( id.startsWith( 'roomCardWrapper-' ) ) { return id.slice( 'roomCardWrapper-'.length ); }
+    if ( id.startsWith( 'challenge_' ) ) { return id.slice( 'challenge_'.length ); }
+    return null;
+  }
+
+  function removeCompareButtons() {
+    if ( !compareButtonsShown ) { return; }
+    document.querySelectorAll( '.gcl-cmp-btn' ).forEach( b => b.remove() );
+    compareButtonsShown = false;
+  }
+
+  function renderCompareButtons() {
+    const team = getMyTeam();
+    if ( !amOwner( team ) ) {
+      removeCompareButtons();
+      return;
+    }
+    const mine = new Set( team.ids );
+    const targets = document.querySelectorAll( CMP_TARGETS );
+    for ( let i = 0; i < targets.length; i++ ) {
+      const el = targets[i];
+      const roomId = targetRoomId( el );
+      if ( roomId && roomId === team.roomId ) { continue; }
+      if ( el.matches( '[id^="roomCardWrapper-"]' ) && cfg.me && mine.has( cfg.me ) &&
+        el.querySelector( `#${WRAPPER_PREFIX}${cfg.me}` ) ) { continue; } // é a sua sala
+      const host = el.querySelector( '.CardHeader__title-row' ) || el.querySelector( '.CardHeader' ) || el;
+      let has = false;
+      for ( let c = host.lastElementChild; c; c = c.previousElementSibling ) {
+        if ( c.classList.contains( 'gcl-cmp-btn' ) ) { has = true; break; }
+      }
+      if ( has ) { continue; }
+      const btn = document.createElement( 'button' );
+      btn.type = 'button';
+      btn.className = 'gcl-ui gcl-cmp-btn';
+      btn.textContent = 'Comparar';
+      btn.title = 'Comparar o seu time com este';
+      // Listener no próprio botão + stopPropagation: o clique não chega ao card da GC
+      // (que entraria na sala / abriria o desafio).
+      btn.addEventListener( 'click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        openCompareModal( roomId, el );
+      } );
+      btn.addEventListener( 'pointerdown', event => event.stopPropagation() );
+      host.appendChild( btn );
+      compareButtonsShown = true;
+    }
+  }
+
+  function resolveOpponent( roomId, source, mineSet ) {
+    if ( roomId && rooms.has( roomId ) ) { return rooms.get( roomId ).ids.filter( id => !mineSet.has( id ) ); }
+    if ( source && source.isConnected ) { return idsFromDom( source ).filter( id => !mineSet.has( id ) ); }
+    return [];
+  }
+
+  function describeTeam( ids ) {
+    const players = ids.map( id => {
+      const info = infoById.get( id );
+      const kdr = kdrById.get( id );
+      return { id, name: info?.name || `#${id}`, level: info?.level ?? null, kdr: kdr ?? null };
+    } );
+    players.sort( ( a, b ) => ( b.kdr ?? -1 ) - ( a.kdr ?? -1 ) );
+    const kdrs = players.filter( p => p.kdr !== null ).map( p => p.kdr );
+    const levels = players.filter( p => p.level !== null ).map( p => p.level );
+    const avg = list => ( list.length ? list.reduce( ( a, b ) => a + b, 0 ) / list.length : null );
+    return { players, avgKdr: avg( kdrs ), avgLevel: avg( levels ), maxKdr: kdrs.length ? Math.max( ...kdrs ) : null };
+  }
+
+  function el( tag, className, text ) {
+    const node = document.createElement( tag );
+    if ( className ) { node.className = className; }
+    if ( text !== undefined ) { node.textContent = text; }
+    return node;
+  }
+
+  function metricRow( label, a, b, digits ) {
+    const row = el( 'div', 'gcl-cmp-metric' );
+    const fmt = v => ( v === null ? '—' : v.toFixed( digits ) );
+    const left = el( 'span', 'gcl-cmp-mval', fmt( a ) );
+    const right = el( 'span', 'gcl-cmp-mval gcl-cmp-mval--right', fmt( b ) );
+    if ( a !== null && b !== null && Math.abs( a - b ) > 1e-9 ) {
+      ( a > b ? left : right ).classList.add( 'gcl-cmp-better' );
+    }
+    const bar = el( 'div', 'gcl-cmp-split' );
+    const share = a !== null && b !== null && a + b > 0 ? ( a / ( a + b ) ) * 100 : 50;
+    bar.style.setProperty( '--gcl-share', `${share.toFixed( 1 )}%` );
+    const mid = el( 'div', 'gcl-cmp-mid' );
+    mid.append( el( 'span', 'gcl-cmp-mlabel', label ), bar );
+    row.append( left, mid, right );
+    return row;
+  }
+
+  function teamColumn( title, team, side ) {
+    const col = el( 'div', `gcl-cmp-team gcl-cmp-team--${side}` );
+    col.append( el( 'div', 'gcl-cmp-team-title', title ) );
+    if ( !team.players.length ) {
+      col.append( el( 'div', 'gcl-cmp-empty', 'Sem jogadores identificados' ) );
+      return col;
+    }
+    const list = el( 'ol', 'gcl-cmp-list' );
+    for ( const p of team.players ) {
+      const li = el( 'li', 'gcl-cmp-player' );
+      const lv = el( 'span', 'gcl-cmp-lv', p.level === null ? '?' : String( p.level ) );
+      if ( p.level !== null ) { lv.style.setProperty( '--gcl-lv', LEVEL_COLORS[Math.min( 21, p.level )] ); }
+      const name = el( 'a', 'gcl-cmp-name', p.name );
+      name.href = `/player/${encodeURIComponent( p.id )}`;
+      name.target = '_blank';
+      name.rel = 'noopener';
+      const kdr = el( 'span', 'gcl-cmp-kdr', p.kdr === null ? '—' : p.kdr.toFixed( 2 ) );
+      if ( p.kdr !== null ) { kdr.dataset.tier = tier( p.kdr ); }
+      li.append( lv, name, kdr );
+      list.append( li );
+    }
+    col.append( list );
+    return col;
+  }
+
+  function verdict( mine, opp ) {
+    if ( mine.avgKdr === null || opp.avgKdr === null ) { return { text: 'Dados insuficientes para comparar', tone: 'neutral' }; }
+    const diff = mine.avgKdr - opp.avgKdr;
+    if ( Math.abs( diff ) < 0.05 ) { return { text: 'Times equilibrados', tone: 'neutral' }; }
+    return diff > 0 ?
+      { text: `Vantagem do seu time (+${diff.toFixed( 2 )} de KDR médio)`, tone: 'good' } :
+      { text: `Vantagem do adversário (+${( -diff ).toFixed( 2 )} de KDR médio)`, tone: 'bad' };
+  }
+
+  function buildCompareBody() {
+    const team = getMyTeam();
+    const mineIds = team ? team.ids : ( cfg.me ? [ cfg.me ] : [] );
+    const mineSet = new Set( mineIds );
+    const mine = describeTeam( mineIds );
+    const opp = describeTeam( resolveOpponent( modal.roomId, modal.source, mineSet ) );
+    const v = verdict( mine, opp );
+
+    const frag = document.createDocumentFragment();
+    const summary = el( 'div', 'gcl-cmp-summary' );
+    const heads = el( 'div', 'gcl-cmp-heads' );
+    heads.append( el( 'span', 'gcl-cmp-side', 'Seu time' ), el( 'span', 'gcl-cmp-side gcl-cmp-side--right', 'Adversário' ) );
+    summary.append(
+      heads,
+      metricRow( 'KDR médio', mine.avgKdr, opp.avgKdr, 2 ),
+      metricRow( 'Level médio', mine.avgLevel, opp.avgLevel, 1 ),
+      metricRow( 'Melhor KDR', mine.maxKdr, opp.maxKdr, 2 )
+    );
+    const banner = el( 'div', `gcl-cmp-verdict gcl-cmp-verdict--${v.tone}`, v.text );
+    const teams = el( 'div', 'gcl-cmp-teams' );
+    teams.append( teamColumn( 'Seu time', mine, 'mine' ), teamColumn( 'Adversário', opp, 'opp' ) );
+    frag.append( banner, summary, teams );
+    return frag;
+  }
+
+  function onModalKey( event ) {
+    if ( event.key === 'Escape' ) { closeCompareModal(); }
+  }
+
+  function closeCompareModal() {
+    if ( !modal ) { return; }
+    modal.overlay.remove();
+    document.removeEventListener( 'keydown', onModalKey, true );
+    modal = null;
+  }
+
+  function openCompareModal( roomId, source ) {
+    closeCompareModal();
+    const overlay = el( 'div', 'gcl-ui gcl-cmp-overlay' );
+    const dialog = el( 'div', 'gcl-cmp' );
+    dialog.setAttribute( 'role', 'dialog' );
+    dialog.setAttribute( 'aria-modal', 'true' );
+    dialog.setAttribute( 'aria-labelledby', 'gcl-cmp-title' );
+    const header = el( 'div', 'gcl-cmp-header' );
+    const titles = el( 'div', 'gcl-cmp-titles' );
+    const title = el( 'h2', 'gcl-cmp-title', 'Comparação de times' );
+    title.id = 'gcl-cmp-title';
+    titles.append( title, el( 'span', 'gcl-cmp-subtitle', roomId ? `Sala ${roomId} · ao vivo` : 'Desafio · ao vivo' ) );
+    const close = el( 'button', 'gcl-cmp-close' );
+    close.type = 'button';
+    close.setAttribute( 'aria-label', 'Fechar' );
+    close.title = 'Fechar (Esc)';
+    close.innerHTML = CLOSE_SVG;
+    close.addEventListener( 'click', closeCompareModal );
+    header.append( titles, close );
+    const body = el( 'div', 'gcl-cmp-body' );
+    dialog.append( header, body );
+    overlay.append( dialog );
+    overlay.addEventListener( 'click', event => { if ( event.target === overlay ) { closeCompareModal(); } } );
+    // Cliques dentro do modal não devem chegar aos handlers da GC.
+    overlay.addEventListener( 'pointerdown', event => event.stopPropagation() );
+    document.addEventListener( 'keydown', onModalKey, true );
+
+    modal = { overlay, body, roomId, source, version: -1 };
+    refreshCompareModal();
+    document.body.appendChild( overlay );
+    close.focus();
+  }
+
+  // Atualiza o conteúdo quando chegam dados novos (lista de salas / WebSocket).
+  function refreshCompareModal() {
+    if ( !modal || modal.version === dataVersion ) { return; }
+    modal.version = dataVersion;
+    modal.body.replaceChildren( buildCompareBody() );
   }
 
   document.addEventListener( 'gcl:cfg', event => {
@@ -281,6 +603,8 @@
       const next = JSON.parse( event.detail );
       cfg.kdr = Boolean( next.kdr );
       cfg.roomAvg = Boolean( next.roomAvg );
+      cfg.compare = Boolean( next.compare );
+      cfg.me = next.me ? String( next.me ) : null;
       applyConfig();
     } catch ( _e ) { /* ignore */ }
   } );

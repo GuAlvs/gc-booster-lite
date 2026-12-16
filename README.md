@@ -8,6 +8,7 @@ Recursos:
 - **Som de partida encontrada**: um bipe gerado no próprio navegador (WebAudio). Nada de baixar MP3 de site externo.
 - **KDR dos jogadores** sobre o avatar na lobby, com cor por faixa (vermelho < 0.8 ≤ amarelo < 1.0 ≤ verde-claro < 1.2 ≤ verde).
 - **KDR médio de cada sala** no cabeçalho do card.
+- **Comparação de times**: quando você é dono de uma sala, os cards das outras salas, a lista de desafios recebidos e o card de desafio ganham um botão **Comparar**. Ele abre um modal com o seu time e o adversário lado a lado: KDR médio, level médio, melhor KDR, a lista de jogadores com level e KDR, e quem leva vantagem. Usa só os dados que a GC já manda para a página, sem nenhuma requisição extra, e se atualiza ao vivo.
 - **Card de progresso de level** (canto inferior esquerdo): anel de progresso na cor do seu level, rating, pontos para subir e para cair, KDR e o resultado da última partida. Recolhe para uma pílula compacta.
 - **Mostrar o IP do servidor** automaticamente (só CSS).
 - **Ocultar pedidos de complete**: esconde o aviso de complete e corta o som dele. É só visual, do seu lado: a GC continua podendo te mandar complete.
