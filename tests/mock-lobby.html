@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<!--
+  Lobby simulada para testar a extensão sem a GC.
+  Uso: node tests/serve-mock.mjs  e abrir http://localhost:8765/lobby/
+  Resultado em window.__results (e na tela).
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Mock lobby</title>
+  <link rel="stylesheet" href="/src/content.css">
+  <script>
+    // ---- stubs: chrome.* e fetch nativo da "GC"
+    const listeners = [];
+    const store = { autoReady: true, autoReadyDelay: 0, readySound: false, kdrBadges: true, roomAvgKdr: true, levelBar: true };
+    window.chrome = {
+      storage: {
+        sync: {
+          get( defaults, cb ) { cb( { ...defaults, ...store } ); },
+          set( obj ) {
+            const changes = {};
+            for ( const k in obj ) { changes[k] = { oldValue: store[k], newValue: obj[k] }; store[k] = obj[k]; }
+            listeners.forEach( l => l( changes, 'sync' ) );
+          }
+        },
+        local: { get( d, cb ) { cb( d ); }, set() {} },
+        onChanged: { addListener( l ) { listeners.push( l ); } }
+      }
+    };
+    window.__calls = [];
+    window.fetch = async url => {
+      url = String( url );
+      window.__calls.push( url );
+      const json = body => new Response( JSON.stringify( body ), { headers: { 'Content-Type': 'application/json' } } );
+      if ( url.includes( '/lobbyBeta/listRooms' ) ) {
+        return json( { success: true, lobbyList: { lobbys: {
+          111: { members: { 1001: { nick: 'a', kdr: 0.75 }, 1002: { nick: 'b', kdr: '1.30' } } },
+          222: { members: { 2001: { nick: 'c', kdr: 1.05 } } }
+        } } } );
+      }
+      if ( url.includes( '/api/box/init/' ) ) {
+        return json( { playerInfo: { nick: 'eu', level: 14, rating: 2100 }, lastMatches: [ { id: 9, ratingDiff: -12 } ] } );
+      }
+      if ( url.includes( '/api/player-card/' ) ) { return json( { stats: [ { stat: 'KDR', value: '1,08' } ] } ); }
+      return new Response( '{}', { status: 404 } );
+    };
+  </script>
+  <script src="/src/proto.js"></script>
+  <script src="/src/page-hook.js"></script>
+  <script src="/src/content.js"></script>
+  <script>window.currentUser = { "id": 555, "nick": "eu" };</script>
+</head>
+<body>
+  <div id="lobbies">
+    <div id="roomCardWrapper-111">
+      <div class="CardHeader"><div class="CardHeader__title-row"><h1 class="CardHeader__title">Sala 111</h1></div></div>
+      <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-1001"><span class="avatar"></span></div></a>
+      <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-1002"><span class="avatar"></span></div></a>
+    </div>
+    <div id="roomCardWrapper-222">
+      <div class="CardHeader"><div class="CardHeader__title-row"><h1 class="CardHeader__title">Sala 222</h1></div></div>
+      <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-2001"><span class="avatar"></span></div></a>
+      <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-3001"><span class="avatar"></span></div></a>
+    </div>
+  </div>
+  <div id="noise"></div>
+  <pre id="out">rodando…</pre>
+  <script>
+    ( async () => {
+      const sleep = ms => new Promise( r => setTimeout( r, ms ) );
+      const results = {};
+
+      // 1) a página "pede" a lista de salas (passa pelo gancho de fetch)
+      await fetch( '/lobbyBeta/listRooms?region=27' );
+      await sleep( 600 );
+      const badge = id => document.querySelector( `#player-trigger-wrapper-${id} .gcl-kdr` )?.textContent ?? null;
+      results.badge1001 = badge( 1001 );
+      results.badge1002 = badge( 1002 );
+      results.badge3001_unknown = badge( 3001 );
+      results.avg111 = document.querySelector( '#roomCardWrapper-111 .gcl-kdr-avg' )?.textContent ?? null;
+
+      // 2) frame binário de WebSocket com o jogador 3001
+      const varint = n => { const o = []; do { let b = n % 128; n = Math.floor( n / 128 ); if ( n ) { b |= 128; } o.push( b ); } while ( n ); return o; };
+      const f32 = x => { const b = new Uint8Array( 4 ); new DataView( b.buffer ).setFloat32( 0, x, true ); return [ ...b ]; };
+      const player = [ ...varint( 8 ), ...varint( 3001 ), ...varint( 93 ), ...f32( 1.5 ) ]; // 1:id, 11:kdr
+      const room = [ ...varint( 8 ), ...varint( 222 ), ...varint( 114 ), ...varint( player.length ), ...player ];
+      const frame = Uint8Array.from( [ ...varint( 290 ), ...varint( room.length ), ...room ] );
+      const ws = new WebSocket( 'ws://localhost:1' ); // falha de conexão é irrelevante
+      ws.onerror = () => {};
+      ws.dispatchEvent( new MessageEvent( 'message', { data: frame.buffer } ) );
+      await sleep( 600 );
+      results.badge3001_ws = badge( 3001 );
+      results.avg222 = document.querySelector( '#roomCardWrapper-222 .gcl-kdr-avg' )?.textContent ?? null;
+
+      // 3) React "re-renderiza" o card e apaga o badge -> deve voltar
+      const w = document.getElementById( 'player-trigger-wrapper-1001' );
+      w.innerHTML = '<span class="avatar"></span>';
+      await sleep( 600 );
+      results.badgeRestored = badge( 1001 );
+
+      // 4) tempestade de mutações (simula timers/WS da lobby): 5000 mutações em 2s
+      const noise = document.getElementById( 'noise' );
+      const t0 = performance.now();
+      let busy = 0;
+      for ( let i = 0; i < 50; i++ ) {
+        const s = performance.now();
+        for ( let j = 0; j < 100; j++ ) { noise.textContent = `${i}-${j}`; noise.appendChild( document.createElement( 'span' ) ); }
+        busy += performance.now() - s;
+        await sleep( 40 );
+      }
+      results.mutationStorm_ms = Math.round( performance.now() - t0 );
+      results.badgesAfterStorm = document.querySelectorAll( '.gcl-kdr' ).length;
+
+      // 5) botão Ready aparece -> auto ready clica
+      let clicks = 0;
+      const ready = document.createElement( 'button' );
+      ready.textContent = 'Ready';
+      ready.addEventListener( 'click', () => { clicks++; } );
+      document.body.appendChild( ready );
+      await sleep( 200 );
+      // GC re-renderiza o mesmo Ready: não deve clicar de novo (cooldown)
+      ready.remove();
+      const ready2 = ready.cloneNode( true );
+      ready2.addEventListener( 'click', () => { clicks++; } );
+      document.body.appendChild( ready2 );
+      await sleep( 200 );
+      results.readyClicks = clicks;
+
+      // "Not ready" não pode ser clicado
+      ready2.remove();
+      // 6) barra de level
+      await sleep( 300 );
+      results.levelBar = document.querySelector( '.gcl-level' )?.innerText.replace( /\s+/g, ' ' ).trim() ?? null;
+      results.apiCalls = window.__calls.filter( u => u.includes( '/api/' ) ).length;
+
+      // 7) desligar KDR pelo popup -> badges somem
+      chrome.storage.sync.set( { kdrBadges: false } );
+      await sleep( 100 );
+      results.badgesAfterDisable = document.querySelectorAll( '.gcl-kdr, .gcl-kdr-avg' ).length;
+
+      // 8) ocultar complete: bloco some e o áudio da GC é cortado
+      const complete = document.createElement( 'div' );
+      complete.className = 'LobbyComplete';
+      complete.textContent = 'Pedido de complete';
+      document.body.appendChild( complete );
+      const audio = document.createElement( 'audio' );
+      audio.id = 'soundCompletePlayerReceived';
+      document.body.appendChild( audio );
+      results.completeVisibleBefore = getComputedStyle( complete ).display !== 'none';
+      chrome.storage.sync.set( { hideComplete: true } );
+      await sleep( 50 );
+      results.completeHidden = getComputedStyle( complete ).display === 'none';
+      audio.play().catch( () => {} );
+      await sleep( 50 );
+      results.completeSoundCut = audio.paused && audio.muted;
+
+      window.__results = results;
+      document.getElementById( 'out' ).textContent = JSON.stringify( results, null, 2 );
+    } )();
+  </script>
+</body>
+</html>

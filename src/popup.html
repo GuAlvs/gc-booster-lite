@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>GC Booster Lite</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>GC Booster Lite</h1>
+
+  <section>
+    <h2>Partida</h2>
+    <label class="row"><input type="checkbox" data-key="autoReady"> Aceitar Ready automaticamente</label>
+    <label class="row sub">
+      Atraso: <input type="range" min="0" max="10" step="1" data-key="autoReadyDelay"> <output data-for="autoReadyDelay"></output>s
+    </label>
+    <label class="row"><input type="checkbox" data-key="readySound"> Tocar som quando achar partida</label>
+    <label class="row sub">
+      Volume: <input type="range" min="0" max="100" step="5" data-key="soundVolume"> <output data-for="soundVolume"></output>%
+      <button type="button" id="testSound">Testar</button>
+    </label>
+    <label class="row"><input type="checkbox" data-key="autoShowIp"> Mostrar IP do servidor automaticamente</label>
+    <label class="row"><input type="checkbox" data-key="hideComplete"> Ocultar pedidos de complete (sem modal e sem som)</label>
+  </section>
+
+  <section>
+    <h2>Lobby</h2>
+    <label class="row"><input type="checkbox" data-key="kdrBadges"> KDR dos jogadores</label>
+    <label class="row sub"><input type="checkbox" data-key="roomAvgKdr"> KDR médio de cada sala</label>
+    <label class="row"><input type="checkbox" data-key="levelBar"> Barra de progresso de level</label>
+  </section>
+
+  <p class="hint">As mudanças valem na hora, sem recarregar a página.</p>
+  <script src="popup.js"></script>
+</body>
+</html>
