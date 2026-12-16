@@ -244,8 +244,13 @@
       vetos.id = 'vetos';
       const VETOED = [ 'de_ancient', 'de_anubis' ];
       vetos.innerHTML = '<div class="grid">' + [ 'de_dust2', 'de_nuke', 'de_train', 'de_mirage', 'de_inferno', 'de_ancient', 'de_anubis' ].map( m =>
-        `<div class="WasdMapCard" data-map="${m}">${VETOED.includes( m ) ? '<span class="veto">PRÉ-VETADO</span>' : ''}` +
-        `<div class="WasdMapCard__mapTitle"${VETOED.includes( m ) ? ' style="text-decoration:line-through"' : ''}>${m}</div></div>` ).join( '' ) + '</div>';
+        // Como na GC: classe com "veto" e "VETADO" escondido em todos os cards; "VETAR" no hover.
+        `<div class="WasdMapCard WasdMapCard--vetoable" data-map="${m}">` +
+        '<span class="hover-overlay" style="display:none">VETADO</span>' +
+        ( m === 'de_nuke' ? '<span class="vetar">VETAR</span>' : '' ) +
+        ( VETOED.includes( m ) ? '<span class="veto">PRÉ-<br>VETADO</span>' : '' ) +
+        // de_anubis: só o rótulo visível, sem nome riscado
+        `<div class="WasdMapCard__mapTitle"${m === 'de_ancient' ? ' style="text-decoration:line-through"' : ''}>${m}</div></div>` ).join( '' ) + '</div>';
       const before = window.__calls.length;
       document.body.appendChild( vetos );
       await sleep( 800 );

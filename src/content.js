@@ -626,13 +626,30 @@
     return lines.join( '\n' );
   }
 
-  // Mapa já vetado / pré-vetado: a GC risca o nome, mostra "VETADO" e um X.
-  const VETO_TEXT = /vetad|vetoed|banid|banned/i;
+  // Mapa já vetado / pré-vetado. A GC deixa "VETAR"/"VETADO" escondidos em TODOS os cards
+  // (aparecem no hover) e usa classes com "veto" em todos eles, então só vale o que está
+  // visível: o nome riscado ou um rótulo "VETADO"/"PRÉ-VETADO" visível.
+  const VETO_LABEL = /^\s*(?:pr[ée]\s*-?\s*)?vetad[oa]\s*$/i;
+
+  function isVisible( node ) {
+    if ( typeof node.checkVisibility === 'function' ) {
+      return node.checkVisibility( { checkOpacity: true, checkVisibilityCSS: true } );
+    }
+    return node.offsetParent !== null;
+  }
+
   function isVetoed( card ) {
-    if ( /veto|ban|disabled|removed/i.test( card.className ) ) { return true; }
-    if ( VETO_TEXT.test( card.textContent ) ) { return true; }
     const title = card.querySelector( '.WasdMapCard__mapTitle' );
-    return Boolean( title && getComputedStyle( title ).textDecorationLine.includes( 'line-through' ) );
+    for ( let n = title; n && n !== card.parentElement; n = n.parentElement ) {
+      if ( getComputedStyle( n ).textDecorationLine.includes( 'line-through' ) ) { return true; }
+    }
+    const nodes = card.querySelectorAll( 'span, div, p, strong' );
+    for ( let i = 0; i < nodes.length; i++ ) {
+      const node = nodes[i];
+      if ( node.childElementCount > 1 || node.closest( '.gcl-map' ) ) { continue; }
+      if ( VETO_LABEL.test( node.textContent ) && isVisible( node ) ) { return true; }
+    }
+    return false;
   }
 
   function clearMapStats() {
