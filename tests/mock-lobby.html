@@ -83,15 +83,17 @@
 <body>
   <div id="lobbies">
     <div id="roomCardWrapper-111">
+      <div class="LobbyChallengeCard__item"><span>faixa sem cabeçalho (layout novo da GC)</span></div>
       <div class="CardHeader"><div class="CardHeader__title-row"><h1 class="CardHeader__title">Sala 111</h1></div></div>
       <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-1001"><span class="avatar"></span></div></a>
       <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-1002"><span class="avatar"></span></div></a>
+      <div id="player-trigger-wrapper-1001"><span>nick do 1001 (id repetido)</span></div>
     </div>
-    <div id="roomCardWrapper-222">
+    <div class="LobbyChallengeCard__item"><div id="roomCardWrapper-222">
       <div class="CardHeader"><div class="CardHeader__title-row"><h1 class="CardHeader__title">Sala 222</h1></div></div>
       <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-2001"><span class="avatar"></span></div></a>
       <a class="LobbyPlayerVertical"><div id="player-trigger-wrapper-3001"><span class="avatar"></span></div></a>
-    </div>
+    </div></div>
   </div>
   <div id="roomCardWrapper-333">
     <div class="CardHeader"><div class="CardHeader__title-row"><h1 class="CardHeader__title">Minha sala</h1></div></div>
@@ -100,7 +102,7 @@
   <aside id="sidebar">
     <div class="prevetos">Pré Vetos — Anubis</div>
     <div class="rows">
-      <div class="row"><div id="player-trigger-wrapper-555"><span class="avatar"></span></div><a href="/player/555">GMKY</a><span class="badges__x"></span></div>
+      <div class="row"><div id="player-trigger-wrapper-555"><span class="avatar"></span></div><div id="player-trigger-wrapper-555"><a href="/player/555">GMKY</a></div><span class="badges__x"></span></div>
       <div class="row"><div id="player-trigger-wrapper-4001"><span class="avatar"></span></div><a href="/player/4001">amigo1</a></div>
       <div class="row"><div id="player-trigger-wrapper-4002"><span class="avatar"></span></div><a href="/player/4002">amigo2</a></div>
     </div>
@@ -203,6 +205,13 @@
       await sleep( 600 );
       const has = sel => Boolean( document.querySelector( `${sel} .gcl-cmp-btn` ) );
       results.cmpBtnRoom111 = has( '#roomCardWrapper-111' );
+      results.cmpBtnsPerCard = {
+        room111: document.querySelectorAll( '#roomCardWrapper-111 .gcl-cmp-btn' ).length,
+        room222: document.querySelectorAll( '#roomCardWrapper-222 .gcl-cmp-btn' ).length,
+        room222Outer: document.querySelectorAll( '#roomCardWrapper-222' )[0].parentElement.querySelectorAll( '.gcl-cmp-btn' ).length,
+        headerlessStrip: document.querySelectorAll( '#roomCardWrapper-111 > .LobbyChallengeCard__item .gcl-cmp-btn' ).length
+      };
+      results.kdrBadgesFor1001 = document.querySelectorAll( '[id="player-trigger-wrapper-1001"] > .gcl-kdr' ).length;
       results.cmpBtnChallenge = has( '#challenge_111' );
       results.cmpBtnOwnRoom = has( '#roomCardWrapper-333' );
       let cardClicks = 0;

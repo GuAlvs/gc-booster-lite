@@ -253,11 +253,26 @@
     return badge;
   }
 
+  const AVATAR_SELECTOR = 'img[src*="/avatar/"], [class*="Avatar"], [class*="avatar"]';
+
   function renderPlayerBadges() {
-    // getElementsByClassName/querySelectorAll com prefixo de id: uma varredura por passada.
+    // querySelectorAll com prefixo de id: uma varredura por passada.
     const wrappers = document.querySelectorAll( `[id^="${WRAPPER_PREFIX}"]` );
+    // A GC repete o mesmo id em mais de um elemento da linha do jogador (foto e nome).
+    // Se algum deles tem o avatar, só esses recebem o badge.
+    const hasAvatar = new Array( wrappers.length );
+    const idWithAvatar = new Set();
+    for ( let i = 0; i < wrappers.length; i++ ) {
+      hasAvatar[i] = Boolean( wrappers[i].querySelector( AVATAR_SELECTOR ) );
+      if ( hasAvatar[i] ) { idWithAvatar.add( wrappers[i].id ); }
+    }
     for ( let i = 0; i < wrappers.length; i++ ) {
       const w = wrappers[i];
+      if ( !hasAvatar[i] && idWithAvatar.has( w.id ) ) {
+        const stray = w.querySelector( ':scope > .gcl-kdr' );
+        if ( stray ) { stray.remove(); w.classList.remove( 'gcl-kdr-host' ); }
+        continue;
+      }
       const kdr = kdrById.get( w.id.slice( WRAPPER_PREFIX.length ) );
       if ( kdr === undefined ) { continue; }
       if ( !w.classList.contains( 'gcl-kdr-host' ) ) { w.classList.add( 'gcl-kdr-host' ); }
@@ -290,10 +305,14 @@
     for ( let i = 0; i < cards.length; i++ ) {
       const card = cards[i];
       const wrappers = card.querySelectorAll( `[id^="${WRAPPER_PREFIX}"]` );
+      const seen = new Set(); // o mesmo jogador pode aparecer em mais de um elemento
       let sum = 0;
       let n = 0;
       for ( let j = 0; j < wrappers.length; j++ ) {
-        const k = kdrById.get( wrappers[j].id.slice( WRAPPER_PREFIX.length ) );
+        const id = wrappers[j].id.slice( WRAPPER_PREFIX.length );
+        if ( seen.has( id ) ) { continue; }
+        seen.add( id );
+        const k = kdrById.get( id );
         if ( k !== undefined && k > 0 ) { sum += k; n++; }
       }
       if ( !n ) { continue; }
@@ -325,7 +344,8 @@
       const mine = sidebarWrapper( cfg.me );
       for ( let node = mine?.parentElement, depth = 0; node && depth < 8; node = node.parentElement, depth++ ) {
         const inside = [ ...node.querySelectorAll( `[id^="${WRAPPER_PREFIX}"]` ) ].filter( w => !w.closest( OUTSIDE_SIDEBAR ) );
-        if ( inside.length >= 2 ) { found = inside; break; }
+        const unique = [ ...new Map( inside.map( w => [ w.id, w ] ) ).values() ];
+        if ( unique.length >= 2 ) { found = unique; break; }
       }
     }
     return found;
@@ -488,12 +508,17 @@
       if ( roomId && roomId === team.roomId ) { continue; }
       if ( el.matches( '[id^="roomCardWrapper-"]' ) && cfg.me && mine.has( cfg.me ) &&
         el.querySelector( `#${WRAPPER_PREFIX}${cfg.me}` ) ) { continue; } // é a sua sala
-      const host = el.querySelector( '.CardHeader__title-row' ) || el.querySelector( '.CardHeader' ) || el;
-      let has = false;
-      for ( let c = host.lastElementChild; c; c = c.previousElementSibling ) {
-        if ( c.classList.contains( 'gcl-cmp-btn' ) ) { has = true; break; }
+      // Só no cabeçalho do card (ou na linha do desafio). Elemento sem cabeçalho não ganha
+      // botão: era isso que criava a barra "COMPARAR" larga no topo dos cards.
+      const host = el.matches( 'li[id^="challenge_"]' ) ? el :
+        el.querySelector( '.CardHeader__title-row' ) || el.querySelector( '.CardHeader' );
+      if ( !host ) { continue; }
+      // Um botão por card: sobe até o alvo mais externo e confere se já existe algum lá dentro.
+      let scope = el;
+      for ( let up = scope.parentElement?.closest( CMP_TARGETS ); up; up = up.parentElement?.closest( CMP_TARGETS ) ) {
+        scope = up;
       }
-      if ( has ) { continue; }
+      if ( scope.querySelector( '.gcl-cmp-btn' ) ) { continue; }
       const btn = document.createElement( 'button' );
       btn.type = 'button';
       btn.className = 'gcl-ui gcl-cmp-btn';
